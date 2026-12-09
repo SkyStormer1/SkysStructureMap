@@ -10,7 +10,7 @@ import net.fabricmc.fabric.api.client.screen.v1.Screens
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
-import net.minecraft.client.renderer.RenderPipelines
+import net.minecraft.client.gui.GuiPipeline
 import java.lang.ref.WeakReference
 
 /**
@@ -53,7 +53,7 @@ object Legend {
     @JvmStatic
     fun scrolled(mouseX: Double, mouseY: Double, amount: Double): Boolean {
         val panel = current.get() ?: return false
-        if (!panel.visible || !panel.isMouseOver(mouseX, mouseY)) return false
+        if (!panel.isVisible || !panel.isMouseOver(mouseX, mouseY)) return false
         panel.scroll(amount)
         return true
     }
@@ -176,7 +176,7 @@ object Legend {
                 val over = idle && inside && ly >= top && ly < top + ROW
                 if (over) graphics.fill(0, top, baseWidth, top + ROW, HOVER)
                 // The same picture as on the map, faded when that kind is hidden.
-                graphics.blit(RenderPipelines.GUI_TEXTURED, Icons.id(type), 2, top + 1, 0f, 0f, 9, 9, 16, 16, 16, 16,
+                graphics.blit(GuiPipeline.TEXTURED, Icons.id(type), 2, top + 1, 0f, 0f, 9, 9, 16, 16, 16, 16,
                     if (shown) -1 else 0x60FFFFFF)
                 graphics.text(font, type.plural, 13, top + 2, if (shown) 0xFFFFFFFF.toInt() else OFF, false)
                 val count = (foundCounts.of(StructureStore.all)[type] ?: 0).toString()

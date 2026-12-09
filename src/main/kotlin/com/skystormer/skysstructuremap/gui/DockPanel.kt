@@ -301,7 +301,10 @@ abstract class DockPanel(protected val screen: Screen, private val id: String, t
     private fun localX(mouseX: Double) = (mouseX - x) / scale
     private fun localY(mouseY: Double) = (mouseY - y) / scale
 
-    override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
+    override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor) {
+        val mouseX = graphics.mouseX()
+        val mouseY = graphics.mouseY()
+        val partialTick = graphics.partialTicks()
         layout()
         if (drag == Drag.NONE) persist()
         val idle = drag == Drag.NONE

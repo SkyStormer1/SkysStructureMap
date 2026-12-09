@@ -696,8 +696,8 @@ object OceanRuinFit : TemplateFit(
     // granite; 27 such ruins in testing kept 5 to 8 of them, and were never tried.
     minBlocks = 5,
     // It stands on the sea floor, with the sea over it, and the sky where it reaches the surface.
-    open = { state, y -> state.fluidState.type.isSame(Fluids.WATER) || y >= SEA_LEVEL && state.isAir }, openTopOnly = true,
-    sea = { state -> state.fluidState.type.isSame(Fluids.WATER) },
+    open = { state, y -> isWater(state) || y >= SEA_LEVEL && state.isAir }, openTopOnly = true,
+    sea = { state -> isWater(state) },
     outOfSea = { origin, level -> OceanRuinFit.startsHere(origin, level) },
 ) {
     /**
@@ -754,3 +754,6 @@ private fun poolLocations(pool: String, under: String): List<String> = try {
     Log.error("Could not read template pool $pool", e)
     emptyList()
 }
+
+/** Water, still or flowing (one fluid since 26.4, which dropped Fluid.isSame). */
+private fun isWater(state: net.minecraft.world.level.block.state.BlockState): Boolean = state.fluidState.type === Fluids.WATER

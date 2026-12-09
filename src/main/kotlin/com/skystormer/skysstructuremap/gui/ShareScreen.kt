@@ -148,8 +148,8 @@ class ShareScreen(private val parent: Screen?, private val marker: Marker) : Scr
     }
 
     /** A dark panel behind it, so it reads over the map or the world. */
-    override fun extractBackground(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
-        super.extractBackground(graphics, mouseX, mouseY, partialTick)
+    override fun extractBackground(graphics: GuiGraphicsExtractor) {
+        super.extractBackground(graphics)
         graphics.fill(left - 8, 2, left + WIDTH + 8, height - 2, PANEL)
     }
 

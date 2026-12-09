@@ -14,7 +14,6 @@ import net.minecraft.nbt.NbtAccounter
 import net.minecraft.nbt.NbtIo
 import net.minecraft.nbt.NbtOps
 import net.minecraft.world.level.biome.Biome
-import net.minecraft.world.level.biome.BiomeManager
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
@@ -105,19 +104,12 @@ object BobbyCache {
     private val ESCAPER = PercentEscaper(".-_ ", false)
 
     /**
-     * The folder Bobby files the world you are in under: named after the number the game gives
-     * clients for mixing biomes, as Bobby names it. Null when it cannot be read, and then the
-     * newest folder is taken.
+     * The folder Bobby files the world you are in under. Bobby named it after the number the game
+     * gave clients for mixing biomes, which 26.4 no longer has; until a Bobby for 26.4 shows what it
+     * names them by, this is null and the newest folder is taken.
      */
-    private fun worldFolder(level: ClientLevel): String? = try {
-        // Its one number field.
-        val field = BiomeManager::class.java.declaredFields.single { it.type == java.lang.Long.TYPE && !java.lang.reflect.Modifier.isStatic(it.modifiers) }
-        field.isAccessible = true
-        field.getLong(level.biomeManager).toString()
-    } catch (e: Exception) {
-        Log.warn("Could not tell which of Bobby's worlds is this one: {}", e.toString())
-        null
-    }
+    @Suppress("UNUSED_PARAMETER", "FunctionOnlyReturningConstant")
+    private fun worldFolder(level: ClientLevel): String? = null
 
     private fun listFolders(root: Path): String =
         Files.list(root).use { s -> s.filter { it.isDirectory() }.map { it.name }.toList() }.ifEmpty { listOf("none") }.joinToString(", ")
@@ -149,7 +141,7 @@ object BobbyCache {
         fun biome(x: Int, y: Int, z: Int): String? {
             val index = (y shr 4) - minSectionY
             if (index < 0 || index >= sections.size) return null
-            return sections[index]?.getNoiseBiome((x and 15) shr 2, (y and 15) shr 2, (z and 15) shr 2)?.unwrapKey()?.map { it.identifier().path }?.orElse(null)
+            return sections[index]?.getBiome((x and 15) shr 2, (y and 15) shr 2, (z and 15) shr 2)?.unwrapKey()?.map { it.identifier().path }?.orElse(null)
         }
     }
 

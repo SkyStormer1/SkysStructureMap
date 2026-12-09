@@ -26,7 +26,7 @@ object Icons {
     fun tickView(): GpuTextureView? = load(TICK)
 
     private fun load(id: Identifier): GpuTextureView? = try {
-        Minecraft.getInstance().textureManager.getTexture(id).textureView
+        Minecraft.getInstance().textureManager.getTexture(id).textureView()
     } catch (e: Throwable) {
         if (!failed) {
             failed = true

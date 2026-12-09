@@ -130,7 +130,7 @@ object ChunkScanner {
             known[i] ?: run {
                 val section = sections[i]
                 val holds = section != null && (0 until 4).any { bx -> (0 until 4).any { by -> (0 until 4).any { bz ->
-                    spec.biomeAllowed(section.getNoiseBiome(bx, by, bz).unwrapKey().map { it.identifier().path }.orElse(""))
+                    spec.biomeAllowed(section.getBiome(bx, by, bz).unwrapKey().map { it.identifier().path }.orElse(""))
                 } } }
                 known[i] = holds
                 holds
@@ -144,7 +144,7 @@ object ChunkScanner {
 
     /** The biome at a block of a section, as its id without `minecraft:`; biomes are kept per 4×4×4. */
     private fun biomeAt(section: LevelChunkSection, x: Int, y: Int, z: Int): String =
-        section.getNoiseBiome(x shr 2, y shr 2, z shr 2).unwrapKey().map { it.identifier().path }.orElse("")
+        section.getBiome(x shr 2, y shr 2, z shr 2).unwrapKey().map { it.identifier().path }.orElse("")
 
     /** A block found, and whether it stands in a biome its structure can be in. */
     class SignatureBlock(val x: Int, val y: Int, val z: Int, val block: Block, val inBiome: Boolean = true)

@@ -302,7 +302,7 @@ object BobbyCoverage {
     /** The line at the top of the map; takes up no room, so it never gets a click. */
     private class Label(private val screen: Screen) : AbstractWidget(0, 0, 0, 0, Component.empty()) {
 
-        override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
+        override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor) {
             if (!shown) return
             val dimension = Markers.mapDimension() ?: return
             val (blockX, blockZ) = mouseBlock(screen) ?: return
