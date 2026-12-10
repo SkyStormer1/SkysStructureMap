@@ -1,6 +1,7 @@
 package com.skystormer.skysstructuremap
 
 import com.skystormer.skysstructuremap.gui.Legend
+import com.mojang.brigadier.arguments.IntegerArgumentType
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.blaze3d.platform.InputConstants
 import net.fabricmc.api.ClientModInitializer
@@ -46,9 +47,17 @@ object StructureMapClient : ClientModInitializer {
 
     /** Opens the file of discovered structures for the world you join, and lets go of it after. */
     private fun watchWorlds() {
-        ClientPlayConnectionEvents.JOIN.register { _, _, client -> client.execute { StructureStore.open(client) } }
+        ClientPlayConnectionEvents.JOIN.register { _, _, client ->
+            client.execute {
+                StructureStore.open(client)
+                RoundBorders.open(client)
+                GhastPilot.joined()
+            }
+        }
         ClientPlayConnectionEvents.DISCONNECT.register { _, client ->
             client.execute {
+                GhastPilot.disconnected()
+                RoundBorders.close()
                 BobbyScan.stop(quietly = true)
                 BobbyCoverage.clear()
                 StructureStore.close()
@@ -84,6 +93,33 @@ object StructureMapClient : ClientModInitializer {
                                 1
                             })
                         })
+                    .apply {
+                        // Only with Bobby installed: it flies to what Bobby has not saved.
+                        if (BobbyCoverage.available) then(ClientCommands.literal("ghast")
+                            .executes { Menus.tell(GhastPilot.start()); 1 }
+                            .then(ClientCommands.literal("plan").executes { Menus.tell(GhastPilot.plan()); 1 })
+                            .then(ClientCommands.literal("clear").executes { GhastPilot.clear(); Menus.tell("Ghast route taken off the map"); 1 })
+                            .then(ClientCommands.literal("stop").executes { GhastPilot.stop("Ghast autopilot off"); 1 })
+                            .then(ClientCommands.literal("border")
+                                .executes { context -> Menus.tell(RoundBorders.describe(dimensionId(context.source.level))); 1 }
+                                .then(ClientCommands.literal("off").executes { context -> Menus.tell(RoundBorders.clear(dimensionId(context.source.level))); 1 })
+                                .then(ClientCommands.argument("radius", IntegerArgumentType.integer(16, 1_000_000))
+                                    // Round the middle of the game's own border, unless told where.
+                                    .executes { context ->
+                                        val level = context.source.level
+                                        val radius = IntegerArgumentType.getInteger(context, "radius").toDouble()
+                                        Menus.tell(RoundBorders.set(dimensionId(level), level.worldBorder.centerX, level.worldBorder.centerZ, radius))
+                                        1
+                                    }
+                                    .then(ClientCommands.argument("x", IntegerArgumentType.integer()).then(ClientCommands.argument("z", IntegerArgumentType.integer())
+                                        .executes { context ->
+                                            val radius = IntegerArgumentType.getInteger(context, "radius").toDouble()
+                                            val x = IntegerArgumentType.getInteger(context, "x").toDouble()
+                                            val z = IntegerArgumentType.getInteger(context, "z").toDouble()
+                                            Menus.tell(RoundBorders.set(dimensionId(context.source.level), x, z, radius))
+                                            1
+                                        })))))
+                    }
                     .then(ClientCommands.argument("code", StringArgumentType.word()).executes { context ->
                         StructureShare.accept(StringArgumentType.getString(context, "code"))
                         1
@@ -110,6 +146,12 @@ object StructureMapClient : ClientModInitializer {
         StructureShare.tick()
         SpawnBoxes.tick(client)
         BobbyCoverage.tick(client)
+        try {
+            GhastPilot.tick(client)
+        } catch (e: Throwable) {
+            GhastPilot.stop("The ghast autopilot failed and let go; see the log")
+            Log.error("Ghast autopilot failed", e)
+        }
         while (spawnBoxesKey.consumeClick()) {
             Config.spawnBoxesInWorld = !Config.spawnBoxesInWorld
             Config.save()

@@ -357,7 +357,7 @@ object StructureStore {
     }
 
     /** The server address as typed in the server list, or the single-player world's folder. */
-    private fun worldOf(minecraft: Minecraft): Pair<String, String>? {
+    fun worldOf(minecraft: Minecraft): Pair<String, String>? {
         minecraft.currentServer?.ip?.let { address ->
             val name = address.trim().lowercase()
             return name to safe(name)

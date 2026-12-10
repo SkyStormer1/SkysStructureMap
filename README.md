@@ -111,6 +111,14 @@ copy of Minecraft:
   Bobby is installed: tints every chunk Bobby has saved on the world map and the minimap, so anywhere without the tint
   is somewhere a scan cannot look. Pointing at a chunk on the world map says when Bobby saved it. Bobby only writes a
   chunk once you move away from it, so the chunks loaded around you are tinted too.
+- **Ghast autopilot**, only there when Bobby is installed: flies the happy ghast you are riding over every chunk inside
+  the border that Bobby has not saved yet, so Bobby saves them for a scan. `/skysstructuremap ghast plan` works out the
+  route and draws it on the world map, `/skysstructuremap ghast` flies it, `/skysstructuremap ghast stop` stops it, and
+  `/skysstructuremap ghast clear` takes the route off the map. It lets go as soon as you press back, right or sneak, get
+  off, or take damage, and carries on if you are disconnected and rejoin within an hour. On a horse it rides the
+  Nether's roof instead. If the server keeps you inside a round border the game does not know of, set it with
+  `/skysstructuremap ghast border <radius> [<x> <z>]` (round the middle of the game's border unless told where;
+  `ghast border off` takes it away). Check the server's rules before letting it fly.
 - Discoveries are saved per server, in `config/skysstructuremap/`.
 
 ## Structures

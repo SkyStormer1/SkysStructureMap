@@ -92,9 +92,20 @@ object BobbyCoverage {
         if (available) loaded.getOrPut(dimension) { HashSet() }.add(cellKey(chunkX, chunkZ))
     }
 
-    /** Each tick: reads Bobby's tables again every couple of seconds. Main thread. */
+    private val reader = Executors.newSingleThreadExecutor { Thread(it, "Sky's Structure Map Bobby coverage").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
+
+    /** [loaded] as last handed to [reader], by dimension, kept while no chunk was added. */
+    private var session: Map<String, LongArray> = emptyMap()
+
+    /** What [read] last worked from: each file's table, and how many chunks were loaded. Reader thread. */
+    private var lastFrom: Any? = null
+
+    /**
+     * Each tick: reads Bobby's tables again every couple of seconds. Main thread; finding Bobby's
+     * files and reading them is done on [reader], and the map is only made again when one changed.
+     */
     fun tick(minecraft: Minecraft) {
-        if (!shown || reading) return
+        if (!(shown || (available && GhastPilot.wantsBobby)) || reading) return
         val now = System.currentTimeMillis()
         if (now - lastRead < REFRESH_MILLIS) return
         lastRead = now
@@ -113,6 +124,7 @@ object BobbyCoverage {
                 } else {
                     read(found, session)?.let { snapshot = it }
                 }
+                readAt = System.currentTimeMillis()
             } catch (e: Exception) {
                 Log.warn("Could not read Bobby's saved chunks for the map: {}", e.toString())
             } finally {
@@ -120,14 +132,6 @@ object BobbyCoverage {
             }
         }
     }
-
-    private val reader = Executors.newSingleThreadExecutor { Thread(it, "Sky's Structure Map Bobby coverage").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
-
-    /** [loaded] as last handed to [reader], by dimension, kept while no chunk was added. */
-    private var session: Map<String, LongArray> = emptyMap()
-
-    /** What [read] last worked from: each file's table, and how many chunks were loaded. Reader thread. */
-    private var lastFrom: Any? = null
 
     /** The map of Bobby's saved chunks; null when nothing changed since the last ([lastFrom]). */
     private fun read(found: BobbyCache.Found, session: Map<String, LongArray>): Snapshot? {
@@ -278,6 +282,22 @@ object BobbyCoverage {
             buffer.addVertex(matrix, x2, z1, 0f).setColor(RED, GREEN, BLUE, ALPHA)
             i += 4
         }
+    }
+
+    /**
+     * Bobby's chunks of [dimension] as last read, by region ([key]): 1024 entries each, 0 where it
+     * has nothing. Null before the first read. Never changed once handed out.
+     */
+    fun saved(dimension: String): Map<Long, IntArray>? = snapshot.times[dimension]
+
+    /** When Bobby's files were last read, in milliseconds. */
+    @Volatile
+    var readAt = 0L
+        private set
+
+    /** Reads Bobby's files again on the next tick, not in a couple of seconds. */
+    fun readSoon() {
+        lastRead = 0
     }
 
     /** What Bobby has of the chunk at these block coordinates: when it saved it, or that it has not. */
