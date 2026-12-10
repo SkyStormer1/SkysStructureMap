@@ -262,7 +262,8 @@ class Detection(val id: Int, val type: StructureType, val dimension: String) {
         if (storedId == null) storedId = other.storedId
         if (centre == null) centre = other.centre
         if (start == null) start = other.start
-        for (far in other.apart) {
+        // A copy: the loop changes these sets, and [other] may be in its own.
+        for (far in other.apart.toList()) {
             far.apart.remove(other)
             if (far !== this) {
                 far.apart.add(this)
