@@ -41,7 +41,7 @@ object RoundBorders {
 
     /** What is set for [dimension]. */
     fun describe(dimension: String): String = borders[dimension]?.let {
-        "The round border of $dimension is ${it.radius.toInt()} blocks round ${it.x.toInt()}, ${it.z.toInt()}"
+        "The round border of $dimension is ${it.radius.toInt()} blocks round ${it.x.toInt()}, ${it.z.toInt()}" + whereYouAre(dimension, it)
     } ?: "No round border is set for $dimension; the ghast autopilot keeps to the game's own border. " +
         "Set one with /${StructureShare.COMMAND} ghast border <radius> [<x> <z>]"
 
@@ -49,7 +49,17 @@ object RoundBorders {
     fun set(dimension: String, x: Double, z: Double, radius: Double): String {
         borders = borders + (dimension to Border(x, z, radius))
         save()
-        return "The round border of $dimension is now ${radius.toInt()} blocks round ${x.toInt()}, ${z.toInt()}"
+        return "The round border of $dimension is now ${radius.toInt()} blocks round ${x.toInt()}, ${z.toInt()}" + whereYouAre(dimension, borders.getValue(dimension))
+    }
+
+    /** How far inside (or outside) [border] you stand, when you are in [dimension]; empty otherwise. */
+    private fun whereYouAre(dimension: String, border: Border): String {
+        val minecraft = Minecraft.getInstance()
+        val player = minecraft.player ?: return ""
+        val level = minecraft.level ?: return ""
+        if (dimensionId(level) != dimension) return ""
+        val inside = (border.radius - hypot(player.x - border.x, player.z - border.z)).toInt()
+        return if (inside >= 0) "; you are $inside blocks inside it" else "; you are ${-inside} blocks OUTSIDE it, so check the centre and radius"
     }
 
     /** Takes [dimension]'s border away. Says what came of it. */
