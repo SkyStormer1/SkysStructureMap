@@ -117,8 +117,9 @@ copy of Minecraft:
   `/skysstructuremap ghast clear` takes the route off the map. It lets go as soon as you press back, right or sneak, get
   off, or take damage, and carries on if you are disconnected and rejoin within an hour. On a horse it rides the
   Nether's roof instead. If the server keeps you inside a round border the game does not know of, set it with
-  `/skysstructuremap ghast border <radius> [<x> <z>]` (round the middle of the game's border unless told where;
-  `ghast border off` takes it away). Check the server's rules before letting it fly.
+  `/skysstructuremap ghast border <radius> [<x> <z>]`, its centre and radius as the server's map shows them (round the
+  middle of the game's border unless told where). It says how far inside the border you stand, the route keeps 8
+  blocks inside it, and `ghast border off` takes it away. Check the server's rules before letting it fly.
 - Discoveries are saved per server, in `config/skysstructuremap/`.
 
 ## Structures
