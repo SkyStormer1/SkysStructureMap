@@ -1,0 +1,96 @@
+package com.skystormer.skysstructuremap
+
+import com.google.gson.GsonBuilder
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import net.fabricmc.loader.api.FabricLoader
+import net.minecraft.client.Minecraft
+import java.nio.file.Files
+import kotlin.math.hypot
+
+/**
+ * Round borders, set by hand for each server and dimension, for the ghast autopilot ([GhastPilot]):
+ * a server's plugin often keeps players inside a circle the game itself knows nothing of, while the
+ * game's own square border is far too big to sweep. Kept in `config/skysstructuremap/<server>.borders.json`.
+ */
+object RoundBorders {
+
+    /** A circle of [radius] blocks round [x], [z]. */
+    class Border(val x: Double, val z: Double, val radius: Double) {
+        /** Whether the middle of chunk [chunkX], [chunkZ] is past the border, with [margin] blocks to spare. */
+        fun outside(chunkX: Int, chunkZ: Int, margin: Double = 0.0): Boolean =
+            hypot(chunkX * 16 + 8 - x, chunkZ * 16 + 8 - z) > radius + margin
+    }
+
+    private var key: String? = null
+    private var borders: Map<String, Border> = emptyMap()
+
+    /** [dimension]'s round border on this server, if one is set. */
+    fun of(dimension: String?): Border? = dimension?.let { borders[it] }
+
+    /** Reads the borders of the server just joined. */
+    fun open(minecraft: Minecraft) {
+        key = StructureStore.worldOf(minecraft)?.second
+        borders = read()
+    }
+
+    fun close() {
+        key = null
+        borders = emptyMap()
+    }
+
+    /** What is set for [dimension]. */
+    fun describe(dimension: String): String = borders[dimension]?.let {
+        "The round border of $dimension is ${it.radius.toInt()} blocks round ${it.x.toInt()}, ${it.z.toInt()}"
+    } ?: "No round border is set for $dimension; the ghast autopilot keeps to the game's own border. " +
+        "Set one with /${StructureShare.COMMAND} ghast border <radius> [<x> <z>]"
+
+    /** Sets [dimension]'s border to [radius] blocks round [x], [z]. Says what came of it. */
+    fun set(dimension: String, x: Double, z: Double, radius: Double): String {
+        borders = borders + (dimension to Border(x, z, radius))
+        save()
+        return "The round border of $dimension is now ${radius.toInt()} blocks round ${x.toInt()}, ${z.toInt()}"
+    }
+
+    /** Takes [dimension]'s border away. Says what came of it. */
+    fun clear(dimension: String): String {
+        if (dimension !in borders) return "No round border is set for $dimension"
+        borders = borders - dimension
+        save()
+        return "The round border of $dimension is taken away; the ghast autopilot keeps to the game's own border"
+    }
+
+    private val GSON = GsonBuilder().setPrettyPrinting().create()
+
+    private fun read(): Map<String, Border> {
+        val file = FabricLoader.getInstance().configDir.resolve("skysstructuremap").resolve("${key ?: return emptyMap()}.borders.json")
+        if (!Files.exists(file)) return emptyMap()
+        return try {
+            val json = Files.newBufferedReader(file).use { JsonParser.parseReader(it) }.asJsonObject
+            json.entrySet().associate { (dimension, value) ->
+                val o = value.asJsonObject
+                dimension to Border(o.get("x").asDouble, o.get("z").asDouble, o.get("radius").asDouble)
+            }
+        } catch (e: Exception) {
+            Log.error("Could not read $file; no round borders are set", e)
+            emptyMap()
+        }
+    }
+
+    private fun save() {
+        val name = key ?: return
+        val json = JsonObject()
+        borders.toSortedMap().forEach { (dimension, b) ->
+            json.add(dimension, JsonObject().also { o ->
+                o.addProperty("x", b.x)
+                o.addProperty("z", b.z)
+                o.addProperty("radius", b.radius)
+            })
+        }
+        try {
+            SafeFiles.writeString(FabricLoader.getInstance().configDir.resolve("skysstructuremap").resolve("$name.borders.json"), GSON.toJson(json))
+        } catch (e: Exception) {
+            Log.error("Could not save the round borders", e)
+        }
+    }
+}

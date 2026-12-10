@@ -40,11 +40,12 @@ object Outlines {
             val markers = onScreen.of(Markers.visibleIn(dimension), area).filter {
                 Config.outlines || it.outlined || (Config.spawnBoxesOnMap && SpawnBoxes.hasSpawns(it.type))
             }
-            if (markers.isEmpty() && !BobbyCoverage.shown) return
+            if (markers.isEmpty() && !BobbyCoverage.shown && GhastPilot.route == null) return
             val buffer = XaeroLib.INSTANCE.client.bufferProvider.getBuffer(CustomRenderTypes.MAP_COLOR_OVERLAY)
             BobbyCoverage.drawWorldMap(dimension, buffer, matrix, originX, originZ)
-            if (markers.isEmpty()) return
             val half = (LINE_WIDTH * blocksPerUnit / 2).toDouble()
+            GhastPilot.drawWorldMap(dimension, buffer, matrix, originX, originZ, half)
+            if (markers.isEmpty()) return
             for (marker in markers) {
                 val alpha = if (marker.discovered) 1f else 0.45f
                 if (Config.spawnBoxesOnMap && SpawnBoxes.hasSpawns(marker.type)) {
