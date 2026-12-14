@@ -6,14 +6,18 @@ import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
 import net.minecraft.world.level.block.Blocks
+import java.util.Collections
+import java.util.IdentityHashMap
 import java.util.UUID
+import java.util.concurrent.Executors
 
 /**
  * Turns the blocks [ChunkScanner] finds into structures: groups them, decides when a group is
  * recognised, and saves it as discovered once you come near it ([Detection.touches]).
  *
  * Everything here runs on the client's main thread (chunk loading, ticking and drawing the map
- * all do), so nothing needs locking.
+ * all do), so nothing needs locking. Matching against the game's designs is the exception: it is
+ * done on a thread of its own, on copies, and the result handed back ([matchDesign]).
  */
 object Tracker {
 
@@ -36,6 +40,8 @@ object Tracker {
     /** Forgets every group, and everything kept about them by id elsewhere, which would otherwise pile up. */
     private fun startOver() {
         groups.clear()
+        fitting.clear()
+        round++
         FortressLabelling.clear()
         VillageDrawing.clear()
         Markers.outlinedNearby.clear()
@@ -152,6 +158,7 @@ object Tracker {
      */
     private fun matchDesign(detection: Detection, level: BlockSource, fitter: TemplateFit, now: Boolean) {
         if (detection.blocks.size < fitter.minBlocks || (!now && ticks - detection.lastFitTick < FIT_EVERY)) return
+        if (!now && detection in fitting) return
         if (Specs.of(detection.type).let { it.biomeAsWhole && detection.inBiome < it.biomeBlocks && !biomeNear(detection, level, it) }) {
             if (detection.blocks.size >= LOG_FROM && !detection.biomeLogged) {
                 detection.biomeLogged = true
@@ -162,8 +169,48 @@ object Tracker {
         }
         detection.fitDirty = false
         detection.lastFitTick = ticks
-        val before = detection.box
-        val started = System.nanoTime()
+        if (now) {
+            val started = System.nanoTime()
+            val (match, report) = fitOnce(detection, level, fitter)
+            settle(detection, match, report, (System.nanoTime() - started) / 1_000_000, level)
+            return
+        }
+        // A fit takes from a few to hundreds of milliseconds, far more than a frame: the group's
+        // blocks and the chunks round it are copied, fitted on [worker], and what fits handed back.
+        val world = Minecraft.getInstance().level ?: return
+        val bounds = detection.bounds ?: return
+        val copying = System.nanoTime()
+        val blocks = detection.blocksCopy()
+        val snapshot = WorldSnapshot.of(world, bounds, reachOf(detection.type, fitter))
+        val copied = (System.nanoTime() - copying) / 1_000_000
+        val round = this.round
+        fitting.add(detection)
+        worker.execute {
+            val started = System.nanoTime()
+            val result = try {
+                fitOnce(blocks, snapshot, fitter)
+            } catch (e: Throwable) {
+                Log.error("Could not match ${detection.type.id} #${detection.id} against the designs", e)
+                null
+            }
+            val millis = (System.nanoTime() - started) / 1_000_000
+            Minecraft.getInstance().execute {
+                fitting.remove(detection)
+                // Not after starting over, nor for a group since taken into another.
+                if (result == null || round != this.round || groups.detections.none { it === detection }) return@execute
+                settle(detection, result.first, "${result.second}; copied in $copied ms", millis, null)
+                checkStart(detection)
+                // Linked and saved with its new box at the next look.
+                detection.changed = true
+            }
+        }
+    }
+
+    /**
+     * Fits [detection]'s blocks against the designs: what fits, and why, for the log. Any thread;
+     * reads only [detection]'s blocks, their kinds and bounds, and [level].
+     */
+    private fun fitOnce(detection: Detection, level: BlockSource, fitter: TemplateFit): Pair<TemplateFit.Match?, String> {
         var used: TemplateFit = fitter
         fun fitOf(group: Detection) = when (group.type) {
             // An outpost's cages, tents and log piles are the same wood as its tower; only the
@@ -199,6 +246,15 @@ object Tracker {
         val match = fitOrWidened(detection) ?: if (tooWide(detection)) {
             connectedParts(detection, fitter.minBlocks).firstNotNullOfOrNull(::fitOrWidened)
         } else null
+        return match to used.lastReport
+    }
+
+    /**
+     * Takes what [fitOnce] found into [detection]. Main thread, or Bobby's scan with its own groups,
+     * which passes the [level] it read, to draw a village there and then rather than in the background.
+     */
+    private fun settle(detection: Detection, match: TemplateFit.Match?, report: String, millis: Long, level: BlockSource?) {
+        val before = detection.box
         if (match != null) {
             startOf(detection.type, match)?.let { detection.start = it }
             detection.variant = match.template.name
@@ -208,17 +264,37 @@ object Tracker {
             // A village drawn from its pieces: at once in a scan of Bobby's cache (its own thread), in
             // the background around you, where it arrives a moment later.
             if (detection.type == StructureType.VILLAGE) {
-                if (now) takeDrawn(detection, VillagePieces.draw(level, match) { townCentreRefusal(it, level) })
+                if (level != null) takeDrawn(detection, VillagePieces.draw(level, match) { townCentreRefusal(it, level) })
                 else VillageDrawing.request(detection, match, ::townCentreRefusal) { takeDrawn(detection, it) }
             }
         }
         detection.box = boxFrom(detection, match)
         if (match?.box != before || (match == null && detection.blocks.size >= LOG_FROM)) {
             Log.info("{} #{} at {}: {} in {} ms ({})", detection.type.id, detection.id, detection.bounds,
-                match?.let { "${it.template.name}, box ${detection.box}" } ?: "no template fits",
-                (System.nanoTime() - started) / 1_000_000, used.lastReport)
+                match?.let { "${it.template.name}, box ${detection.box}" } ?: "no template fits", millis, report)
         }
     }
+
+    /**
+     * How far round a group's blocks a fit may read: the biggest of its designs, the blocks of its
+     * kind round it ([widened]), and for a village the street a house opens onto ([VillageStreets]).
+     */
+    private fun reachOf(type: StructureType, fitter: TemplateFit): Int = when (type) {
+        StructureType.VILLAGE -> maxOf(fitter.reach, VillageHouseFit.reach, VillageFarmFit.reach) + STREET_REACH
+        else -> fitter.reach
+    } + WIDEN + 2
+
+    /** Past a house's entrance, out and down to its street. */
+    private const val STREET_REACH = 12
+
+    /** Where designs are fitted, one group at a time, away from the frames. */
+    private val worker = Executors.newSingleThreadExecutor { Thread(it, "Sky's Structure Map designs").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }
+
+    /** Groups being fitted now, on [worker]. */
+    private val fitting: MutableSet<Detection> = Collections.newSetFromMap(IdentityHashMap())
+
+    /** Counts each start over, so a fit asked for before it is not taken in after. */
+    private var round = 0
 
     /** A village's box drawn from its pieces, and its town centre and start when that was among them. */
     private fun takeDrawn(detection: Detection, drawn: VillagePieces.Drawn) {

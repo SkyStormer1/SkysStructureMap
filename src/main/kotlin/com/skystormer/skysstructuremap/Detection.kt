@@ -152,6 +152,16 @@ class Detection(val id: Int, val type: StructureType, val dimension: String) {
         return true
     }
 
+    /**
+     * A copy of what fitting it against the designs reads (its blocks, their kinds, its bounds),
+     * for doing that on another thread while this one keeps taking in more ([Tracker]).
+     */
+    fun blocksCopy(): Detection = Detection(id, type, dimension).also {
+        it.blocks.putAll(blocks)
+        it.kinds.putAll(kinds)
+        it.bounds = bounds
+    }
+
     /** Whether one of its cells ([cells]) comes within [reach] of [box]. */
     fun nearCells(box: Box, reach: Int): Boolean {
         val grown = box.grow(reach)

@@ -208,6 +208,9 @@ open class TemplateFit(
 
     val templates: List<Template> by lazy { load() }
 
+    /** How far a design laid over a block seen can reach from it, the most of any design's sides. */
+    val reach: Int by lazy { templates.maxOfOrNull { maxOf(it.sizeX, it.sizeY, it.sizeZ) } ?: 0 }
+
     /** Every kind of block that is in some shipwreck: what chunks are searched for. */
     val signatureBlocks: Set<Block> by lazy {
         templates.flatMapTo(HashSet()) { it.woods }.also { blocks ->
