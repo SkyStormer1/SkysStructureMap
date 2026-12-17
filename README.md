@@ -79,14 +79,17 @@ copy of Minecraft:
   - **Hide** takes every kind off the map at once and remembers which, so clicking it again brings back only
     those. **Box** draws every structure's outline, **Near** shows ones you've seen but not discovered yet, and
     **Set** opens the settings.
-- **Right-click an icon** to make a Xaero's Minimap waypoint, copy its coordinates, show or hide its outline, share
-  it, mark it as completed, or delete it. With [Sky's Map Shapes](https://github.com/SkyStormer1/SkysMapShapes)
+- **Right-click an icon** to make a Xaero's Minimap waypoint, copy its coordinates or its share line, show or hide
+  its outline, share it, mark it as completed, or delete it. With [Sky's Map Shapes](https://github.com/SkyStormer1/SkysMapShapes)
   installed, **Add shape here** draws a shape centred on it.
 - **Completed** structures get a green tick beside their icon, on the world map and minimap, so you can see at a
   glance which ones you've already looted or cleared. Right-click again to mark one as not completed.
 - **Share** a structure with everyone in chat, or privately with the players you pick. Anyone with this mod gets
   an **[Add to my map]** button that puts it on their map. It's one plain line of chat, so anyone without the mod
   sees its name, coordinates and box, and no code.
+- **Copy share line** (right-click an icon) puts that same line on the clipboard, to send some other way (Discord,
+  say). Copy one or more such lines and run `/skysstructuremap paste`: every structure in them goes on your map,
+  whatever text is around them.
 - **Settings** (the legend's Set button, or Mod Menu):
   - **Show structures**, one switch for everything the mod draws, and **Hide completed**, which leaves the ones
     you've finished with off the maps,
@@ -94,7 +97,9 @@ copy of Minecraft:
   - how close counts as discovering a structure, in blocks: from only when you're inside it up to the server's
     whole view distance,
   - a chat line when you discover one,
-  - the command used for private shares (`tell` by default).
+  - the command used for private shares (`tell` by default),
+  - with an add-on that shares structures with friends installed, a **Sharing** tab: which kinds you send and which
+    you take. Dungeons, mineshafts, ocean ruins, ruined portals and jungle and desert temples are off to begin with.
 - **Deleting** a structure is for good: it does not come back when you return. The chat line after a delete has an
   **[Undo]** button, in case it was a slip.
 - **Look again around me**, in the settings: goes through the chunks loaded around you once more, as if they had just
@@ -148,6 +153,15 @@ copy of Minecraft:
   choose Delete.
 - A structure that's been heavily griefed or partly torn down may no longer be recognised, if you didn't find it
   before that happened.
+
+## For add-on makers
+
+Other mods can read the structures found, add their own (a friend's, say), hide some for a while, and read the
+sharing settings through one stable API: `com.skystormer.skysstructuremap.api.StructureMapApi`. Use only that
+package: everything else may change from one version to the next. Within an API version nothing is taken away or
+changed, only added to. Check `FabricLoader.getInstance().isModLoaded("skysstructuremap")`, that the class is there,
+and `StructureMapApi.version` before using it, so your mod also runs without this one. The comments in that file
+say what each call does and which thread it's for.
 
 ## Licence
 
