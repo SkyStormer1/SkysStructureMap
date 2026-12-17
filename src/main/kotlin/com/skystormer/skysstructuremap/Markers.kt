@@ -128,7 +128,7 @@ object Markers {
         mapArea?.takeIf { it.first == dimension && System.nanoTime() - mapAreaAt < AREA_NANOS }?.second
 
     /** The saved part of [visibleIn], remade only when what is saved or which kinds are shown changes. */
-    private class Saved(val dimension: String, val from: List<Structure>, val shown: Set<StructureType>, val hideCompleted: Boolean, val markers: List<Marker>)
+    private class Saved(val dimension: String, val from: List<Structure>, val shown: Set<StructureType>, val hideCompleted: Boolean, val hiding: Int, val markers: List<Marker>)
 
     private val saved = HashMap<String, Saved>()
 
@@ -136,9 +136,10 @@ object Markers {
         val from = StructureStore.inDimension(dimension)
         val shown = Config.shown
         val hideCompleted = Config.hideCompleted
-        saved[dimension]?.takeIf { it.from === from && it.shown === shown && it.hideCompleted == hideCompleted }?.let { return it.markers }
-        val markers = from.filter { it.type in shown && !(hideCompleted && it.completed) }.map { Marker(it, null) }
-        saved[dimension] = Saved(dimension, from, shown, hideCompleted, markers)
+        val hiding = Addons.hidingVersion
+        saved[dimension]?.takeIf { it.from === from && it.shown === shown && it.hideCompleted == hideCompleted && it.hiding == hiding }?.let { return it.markers }
+        val markers = from.filter { it.type in shown && !(hideCompleted && it.completed) && !Addons.hidden(it) }.map { Marker(it, null) }
+        saved[dimension] = Saved(dimension, from, shown, hideCompleted, hiding, markers)
         return markers
     }
 

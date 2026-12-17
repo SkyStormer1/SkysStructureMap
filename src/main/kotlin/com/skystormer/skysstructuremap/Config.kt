@@ -50,6 +50,29 @@ object Config {
     /** Also show structures recognised nearby that you have not discovered yet, faintly. */
     var showUndiscovered = false
 
+    /**
+     * Kinds not sent to friends, and not taken from them, by an add-on that shares structures
+     * ([Addons.sharing]). Off as the mod comes: the many and low-value ones.
+     */
+    val DEFAULT_SHARE_OFF: Set<StructureType> = setOf(
+        StructureType.DUNGEON, StructureType.MINESHAFT, StructureType.OCEAN_RUIN, StructureType.RUINED_PORTAL,
+        StructureType.JUNGLE_TEMPLE, StructureType.DESERT_TEMPLE,
+    )
+    var sendOff: Set<StructureType> = DEFAULT_SHARE_OFF
+    var receiveOff: Set<StructureType> = DEFAULT_SHARE_OFF
+
+    fun isSent(type: StructureType) = type !in sendOff
+    fun isReceived(type: StructureType) = type !in receiveOff
+
+    fun setSent(type: StructureType, value: Boolean) {
+        sendOff = if (value) sendOff - type else sendOff + type
+    }
+
+    fun setReceived(type: StructureType, value: Boolean) {
+        receiveOff = if (value) receiveOff - type else receiveOff + type
+        Addons.hidingChanged()
+    }
+
     /** A chat line (seen only by you) whenever you discover one. */
     var announce = true
 
@@ -136,6 +159,8 @@ object Config {
             outlines = json.get("outlines")?.asBoolean ?: outlines
             showUndiscovered = json.get("showUndiscovered")?.asBoolean ?: showUndiscovered
             announce = json.get("announce")?.asBoolean ?: announce
+            json.getAsJsonArray("sendOff")?.let { array -> sendOff = array.mapNotNull { StructureType.byId(it.asString) }.toSet() }
+            json.getAsJsonArray("receiveOff")?.let { array -> receiveOff = array.mapNotNull { StructureType.byId(it.asString) }.toSet() }
             spawnBoxesOnMap = json.get("spawnBoxesOnMap")?.asBoolean ?: spawnBoxesOnMap
             spawnBoxesInWorld = json.get("spawnBoxesInWorld")?.asBoolean ?: spawnBoxesInWorld
             iconScale = (json.get("iconScale")?.asFloat ?: iconScale).coerceIn(MIN_SCALE, MAX_SCALE)
@@ -168,6 +193,8 @@ object Config {
             json.addProperty("outlines", outlines)
             json.addProperty("showUndiscovered", showUndiscovered)
             json.addProperty("announce", announce)
+            json.add("sendOff", JsonArray().also { array -> sendOff.map { it.id }.sorted().forEach { array.add(it) } })
+            json.add("receiveOff", JsonArray().also { array -> receiveOff.map { it.id }.sorted().forEach { array.add(it) } })
             json.addProperty("spawnBoxesOnMap", spawnBoxesOnMap)
             json.addProperty("spawnBoxesInWorld", spawnBoxesInWorld)
             json.addProperty("iconScale", iconScale)

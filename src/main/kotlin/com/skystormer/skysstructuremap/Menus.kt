@@ -17,6 +17,7 @@ object Menus {
         try {
             options.add(option("Make waypoint", options.size, target) { Waypoints.save(marker) }.setActive(Waypoints.available()))
             options.add(option("Copy coordinates", options.size, target) { copy(marker) })
+            options.add(option("Copy share line", options.size, target) { copyShareLine(marker) })
             if (FabricLoader.getInstance().isModLoaded("skysmapshapes")) {
                 options.add(option("Add shape here", options.size, target) { addShape(marker) })
             }
@@ -67,6 +68,21 @@ object Menus {
         } catch (e: Throwable) {
             Log.error("Could not copy $text to the clipboard", e)
             say("Could not copy $text to the clipboard")
+        }
+    }
+
+    /**
+     * The same line sharing in chat sends, box and all, for sending some other way (Discord, say):
+     * anyone with this mod adds it with `/skysstructuremap paste`.
+     */
+    fun copyShareLine(marker: Marker) {
+        val text = StructureShare.message(marker)
+        try {
+            Minecraft.getInstance().keyboardHandler.setClipboard(text)
+            say("Copied the share line for the ${marker.name}: anyone with this mod can copy it and add it with /${StructureShare.COMMAND} paste")
+        } catch (e: Throwable) {
+            Log.error("Could not copy $text to the clipboard", e)
+            say("Could not copy the share line to the clipboard")
         }
     }
 

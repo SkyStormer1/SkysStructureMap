@@ -120,6 +120,10 @@ object StructureMapClient : ClientModInitializer {
                                             1
                                         })))))
                     }
+                    .then(ClientCommands.literal("paste").executes {
+                        StructureShare.paste()
+                        1
+                    })
                     .then(ClientCommands.argument("code", StringArgumentType.word()).executes { context ->
                         StructureShare.accept(StringArgumentType.getString(context, "code"))
                         1
