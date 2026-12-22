@@ -18,7 +18,8 @@ import java.util.UUID
  * which read as random characters to everyone else; those old lines are still understood.)
  *
  * The line carries the structure's own dimension, so it always lands on the right map. Nothing is
- * added without the other player clicking.
+ * added without the other player clicking. The same lines can go anywhere else (Discord, say):
+ * "Copy share line" puts one on the clipboard, and `/skysstructuremap paste` adds every one in it.
  */
 object StructureShare {
 
@@ -57,7 +58,10 @@ object StructureShare {
     /** Longest names first, so "End City" is never read out of "End Gateway" or the like. */
     private val names by lazy { StructureType.entries.sortedByDescending { it.displayName.length } }
 
-    private val LINE = Regex("""(.*?)(\S[^:]*): (-?\d+) (-?\d+) (-?\d+) \(([^)]+)\) · box (-?\d+) (-?\d+) (-?\d+) to (-?\d+) (-?\d+) (-?\d+)\s*$""")
+    private const val PATTERN = """(.*?)(\S[^:]*): (-?\d+) (-?\d+) (-?\d+) \(([^)]+)\) · box (-?\d+) (-?\d+) (-?\d+) to (-?\d+) (-?\d+) (-?\d+)"""
+    private val LINE = Regex("""$PATTERN\s*$""")
+    /** For pasted text: anywhere in a line, with more after it (Discord's "(edited)", say). */
+    private val ANYWHERE = Regex("""$PATTERN(?!\d)""")
 
     /** A shared structure in a readable line of chat, and the part to show, or null when there is none. */
     fun readLine(text: String): Pair<String, Shared>? {
@@ -65,6 +69,28 @@ object StructureShare {
         // worth the pattern's time.
         if (text.length > MAX_LINE || BOX !in text) return null
         val m = LINE.find(text) ?: return null
+        val shared = read(m) ?: return null
+        return text.substringBefore(BOX).trim() to shared
+    }
+
+    /**
+     * Every shared structure in pasted [text] (from Discord, say), whatever is round them, and how
+     * many lines looked like one but could not be read.
+     */
+    fun readAll(text: String): Pair<List<Shared>, Int> {
+        val found = ArrayList<Shared>()
+        var unread = 0
+        for (line in text.lineSequence()) {
+            if (line.isBlank()) continue
+            val before = found.size
+            if (line.length <= MAX_LINE && BOX in line) ANYWHERE.findAll(line).mapNotNullTo(found, ::read)
+            if (found.size == before) codeIn(line)?.let(::decode)?.let(found::add)
+            if (found.size == before && (BOX.trim() in line || TAG in line)) unread++
+        }
+        return found to unread
+    }
+
+    private fun read(m: MatchResult): Shared? {
         val g = m.groupValues
         val named = g[2]
         val type = names.firstOrNull { named.endsWith(it.displayName) } ?: return null
@@ -76,9 +102,7 @@ object StructureShare {
             "End" -> END
             else -> g[6].let { if (':' in it) it else "minecraft:$it" }
         }
-        val shared = Shared(type, dimension, box, null)
-        if (!isValid(shared)) return null
-        return text.substringBefore(BOX).trim() to shared
+        return Shared(type, dimension, box, null).takeIf(::isValid)
     }
 
     /**
@@ -152,9 +176,41 @@ object StructureShare {
         if (code == Menus.UNDO) return Menus.undo()
         val shared = decode(code) ?: return Menus.say("That structure code could not be read.")
         if (!StructureStore.isOpen) return Menus.say("Join a world first.")
+        if (!add(shared)) return Menus.say("That ${shared.type.displayName} is already on your map.")
+        Menus.say("Added the ${shared.type.displayName} to your ${dimensionName(shared.dimension)} map")
+    }
+
+    /**
+     * Adds every shared structure on the clipboard (copied from Discord, say), as the add button
+     * does each, and says how many were added, were there already, or could not be read. Sends
+     * nothing to chat.
+     */
+    fun paste() {
+        val text = try {
+            Minecraft.getInstance().keyboardHandler.clipboard
+        } catch (e: Throwable) {
+            Log.error("Could not read the clipboard", e)
+            return Menus.tell("Could not read the clipboard")
+        }
+        if (!StructureStore.isOpen) return Menus.tell("Join a world first.")
+        val (found, unread) = readAll(text)
+        var added = 0
+        var there = 0
+        for (shared in found) if (add(shared)) added++ else there++
+        Log.info("Pasted {} structure(s): {} added, {} there already, {} not read", found.size, added, there, unread)
+        if (found.isEmpty() && unread == 0) return Menus.tell("No shared structures on the clipboard: copy a line like \"Village: 10 70 -20 (Overworld) · box -30 60 -60 to 50 90 20\"")
+        val parts = ArrayList<String>()
+        if (added > 0) parts += "added $added"
+        if (there > 0) parts += "$there already on your map"
+        if (unread > 0) parts += "$unread not understood"
+        Menus.tell("From the clipboard: " + parts.joinToString(", "))
+    }
+
+    /** Puts [shared] on your map as found, unless it is there already: false then. */
+    private fun add(shared: Shared): Boolean {
         val existing = StructureStore.inDimension(shared.dimension)
             .firstOrNull { it.type == shared.type && Specs.sameStructure(it.type, it.box, shared.box) }
-        if (existing != null) return Menus.say("That ${shared.type.displayName} is already on your map.")
+        if (existing != null) return false
         // Adding it yourself undoes having deleted it.
         StructureStore.undelete(shared.type, shared.dimension, shared.box)
         val structure = Structure(UUID.randomUUID().toString(), shared.type, shared.dimension, shared.box, System.currentTimeMillis(), shared.variant)
@@ -163,7 +219,7 @@ object StructureShare {
         Tracker.detections.filter { it.type == shared.type && it.dimension == shared.dimension && it.box?.overlaps(shared.box) == true }
             .forEach { it.storedId = structure.id }
         Log.info("Added a shared {} at {}", shared.type.id, shared.box)
-        Menus.say("Added the ${shared.type.displayName} to your ${dimensionName(shared.dimension)} map")
+        return true
     }
 
     /** Sends [marker] to everyone as a line of chat. Only called from the share screen, by a click. */

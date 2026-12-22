@@ -1,5 +1,6 @@
 package com.skystormer.skysstructuremap.gui
 
+import com.skystormer.skysstructuremap.Addons
 import com.skystormer.skysstructuremap.BobbyCoverage
 import com.skystormer.skysstructuremap.BobbyScan
 import com.skystormer.skysstructuremap.dimensionId
@@ -7,6 +8,7 @@ import com.skystormer.skysstructuremap.ChunkScanner
 import com.skystormer.skysstructuremap.Config
 import com.skystormer.skysstructuremap.Menus
 import com.skystormer.skysstructuremap.StructureStore
+import com.skystormer.skysstructuremap.StructureType
 import net.minecraft.client.gui.components.AbstractSliderButton
 import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.components.CycleButton
@@ -19,12 +21,14 @@ import kotlin.math.roundToInt
 
 /**
  * The settings in `config/skysstructuremap.json` that are not on the legend: icon sizes, how close
- * counts as discovering a structure, and the chat line when you do. Changes show at once; Done
- * saves. Opened from the legend's "Set" switch, or Mod Menu's cog.
+ * counts as discovering a structure, and the chat line when you do; and with an add-on that shares
+ * structures (Sky's Map Sync), a Sharing tab for which kinds go to friends and come from them.
+ * Changes show at once; Done saves. Opened from the legend's "Set" switch, or Mod Menu's cog.
  */
 class SettingsScreen(private val parent: Screen?) : FramedScreen(Component.literal("Sky's Structure Map")) {
 
-    private lateinit var command: EditBox
+    /** The share command as typed: kept apart from its box, which is not there on the Sharing tab. */
+    private var commandText = Config.privateShareCommand
 
     override val resetTip = "Puts the sizes, switches, discovery distance, chat line and share command back to how the mod comes. " +
         "Your structures and which kinds the legend shows are kept."
@@ -39,12 +43,32 @@ class SettingsScreen(private val parent: Screen?) : FramedScreen(Component.liter
         Config.discoverDistance = Config.DEFAULT_DISCOVER_DISTANCE
         Config.announce = true
         Config.privateShareCommand = "tell"
+        commandText = "tell"
+        Config.sendOff = Config.DEFAULT_SHARE_OFF
+        Config.receiveOff = Config.DEFAULT_SHARE_OFF
+        Addons.hidingChanged()
     }
 
     override fun content(top: Int) {
         val left = width / 2 - WIDTH / 2
         val half = (WIDTH - GAP) / 2
         var y = top
+
+        // Tabs only with an add-on that shares structures: the one shown is greyed out.
+        if (Addons.sharing) {
+            val tabs = Tab.entries
+            val tabWidth = (WIDTH - GAP * (tabs.size - 1)) / tabs.size
+            for ((i, tab) in tabs.withIndex()) {
+                val x = left + i * (tabWidth + GAP)
+                addRenderableWidget(
+                    Button.builder(Component.literal(tab.label)) { shown = tab; rebuildWidgets() }
+                        .bounds(x, y, if (i == tabs.size - 1) left + WIDTH - x else tabWidth, ROW).build()
+                        .also { it.active = tab != shown }
+                )
+            }
+            y += ROW + GAP * 4
+            if (shown == Tab.SHARING) return addSharing(left, y)
+        }
 
         addRenderableWidget(ScaleSlider(left, y, "World map icons", Config.iconScale,
             "How big the structure icons are on Xaero's World Map.") { Config.iconScale = it })
@@ -104,6 +128,26 @@ class SettingsScreen(private val parent: Screen?) : FramedScreen(Component.liter
         }
     }
 
+    /** Which kinds of found structure go to friends and come from them, through an add-on that shares them. */
+    private fun addSharing(left: Int, top: Int) {
+        val half = (WIDTH - GAP) / 2
+        var y = top
+        addRenderableWidget(StringWidget(left, y, WIDTH, font.lineHeight, Component.literal("Found structures shared with friends"), font))
+        y += font.lineHeight + GAP
+        for (type in StructureType.entries) {
+            onOff(left, y, half, "Send ${type.plural}", Config.isSent(type),
+                "Send the ${type.plural.lowercase()} you find to friends. Off takes back what was sent before."
+            ) { Config.setSent(type, it) }
+            onOff(left + half + GAP, y, WIDTH - half - GAP, "Take ${type.plural}", Config.isReceived(type),
+                "Add friends' ${type.plural.lowercase()} to your map. Off also hides the ones already taken. Yours are never changed by a friend's."
+            ) { Config.setReceived(type, it) }
+            y += ROW + GAP
+        }
+    }
+
+    /** The tabs, shown with an add-on that shares structures. */
+    private enum class Tab(val label: String) { GENERAL("General"), SHARING("Sharing") }
+
     /** An on/off switch with its explanation. */
     private fun onOff(x: Int, y: Int, width: Int, label: String, on: Boolean, explanation: String, onChange: (Boolean) -> Unit) {
         addRenderableWidget(
@@ -125,9 +169,10 @@ class SettingsScreen(private val parent: Screen?) : FramedScreen(Component.liter
     private fun addShareCommand(left: Int, y: Int): Int {
         val labelWidth = font.width("Private share command: /") + 4
         addRenderableWidget(StringWidget(left, y + 6, labelWidth, font.lineHeight, Component.literal("Private share command: /"), font))
-        command = EditBox(font, left + labelWidth, y, WIDTH - labelWidth, ROW, Component.literal("Private share command"))
+        val command = EditBox(font, left + labelWidth, y, WIDTH - labelWidth, ROW, Component.literal("Private share command"))
         command.setMaxLength(24)
-        command.value = Config.privateShareCommand
+        command.value = commandText
+        command.setResponder { commandText = it }
         command.setTooltip(Tooltip.create(Component.literal("The command Share sends to one player with: tell on most servers, or msg or w where those are used.")))
         addRenderableWidget(command)
         return y + ROW + GAP * 3
@@ -156,7 +201,7 @@ class SettingsScreen(private val parent: Screen?) : FramedScreen(Component.liter
     }
 
     override fun onClose() {
-        command.value.trim().removePrefix("/").takeIf { it.isNotEmpty() && ' ' !in it }?.let { Config.privateShareCommand = it }
+        commandText.trim().removePrefix("/").takeIf { it.isNotEmpty() && ' ' !in it }?.let { Config.privateShareCommand = it }
         Config.save()
         minecraft.gui.setScreen(parent)
     }
@@ -229,6 +274,9 @@ class SettingsScreen(private val parent: Screen?) : FramedScreen(Component.liter
     }
 
     private companion object {
+        /** The tab shown, kept while the game runs so the screen opens where you left it. */
+        var shown = Tab.GENERAL
+
         /** How far out, in chunks, "Look again" goes: the whole of most render distances. */
         const val LOOK_AGAIN_CHUNKS = 16
 

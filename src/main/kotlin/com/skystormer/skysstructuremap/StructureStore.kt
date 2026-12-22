@@ -101,6 +101,12 @@ object StructureStore {
 
     val isOpen: Boolean get() = file != null
 
+    /** What this world's files are named after (a server's address, or `singleplayer-` and the world's folder), or null outside a world. */
+    val fileKey: String? get() = file?.fileName?.toString()?.removeSuffix(".json")
+
+    /** The folder the structures files are in, or null outside a world. */
+    val folder: Path? get() = file?.parent
+
     /**
      * Joined a world whose file is still being read ([open]). Nothing is matched against what is
      * saved meanwhile ([Tracker] waits), or a structure already saved would be saved again.
@@ -233,6 +239,16 @@ object StructureStore {
             byDimension = ByDimension(next, known.lists + (structure.dimension to changed))
         }
         all = next
+        dirty = true
+    }
+
+    /**
+     * Takes a structure off the map without putting it on [deleted]: one an add-on put there and has
+     * since taken back (a friend's, say). Seen again, it is found as any other.
+     */
+    fun drop(id: String) {
+        if (all.none { it.id == id }) return
+        all = all.filter { it.id != id }
         dirty = true
     }
 
@@ -392,8 +408,7 @@ object StructureStore {
         var joined = 0
         for (s in structures.sortedBy { it.discovered }) {
             val same = alike.getOrPut(s.type to s.dimension) { ArrayList() }
-            val index = same.firstOrNull { i -> val it = kept[i]; Specs.sameStructure(s.type, it.box, s.box) &&
-                !twoFortresses(it, s) && !twoCentres(it.centre, s.centre) && !twoMineshafts(it, s) } ?: -1
+            val index = same.firstOrNull { sameSaved(kept[it], s) } ?: -1
             if (index < 0) {
                 same.add(kept.size)
                 kept.add(s)
@@ -554,6 +569,11 @@ object StructureStore {
     }
 
     /** Whether [type] at [box] in [dimension] is one you deleted. */
+    /** Whether two saved structures are one saved twice: the same kind with boxes that are one ([Specs.sameStructure]), and not certainly two. */
+    fun sameSaved(a: Structure, b: Structure): Boolean =
+        a.type == b.type && a.dimension == b.dimension && Specs.sameStructure(a.type, a.box, b.box) &&
+            !twoFortresses(a, b) && !twoCentres(a.centre, b.centre) && !twoMineshafts(a, b)
+
     fun isDeleted(type: StructureType, dimension: String, box: Box): Boolean =
         deleted.any { it.type == type && it.dimension == dimension && Specs.sameStructure(type, it.box, box) }
 

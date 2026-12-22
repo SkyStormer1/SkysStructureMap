@@ -1,0 +1,215 @@
+package com.skystormer.skysstructuremap.api
+
+import com.skystormer.skysstructuremap.Addons
+import com.skystormer.skysstructuremap.Box
+import com.skystormer.skysstructuremap.Config
+import com.skystormer.skysstructuremap.Piece
+import com.skystormer.skysstructuremap.Structure
+import com.skystormer.skysstructuremap.StructureStore
+import com.skystormer.skysstructuremap.StructureType
+import com.skystormer.skysstructuremap.Tracker
+import java.nio.file.Path
+
+/**
+ * Sky's Structure Map's add-on API: all another mod should call. Everything else in this mod may
+ * change from one version to the next; this does not. Within an API [version], nothing here is
+ * taken away or changed: only added to, and [version] goes up when something is added.
+ *
+ * Its values are its own, never the mod's insides: kinds by their id (`village`, `end_city`, the
+ * ids [kinds] lists), boxes as [ApiBox], structures as [ApiStructure].
+ *
+ * An add-on that works without this mod checks first, and only then touches anything here:
+ * `FabricLoader.getInstance().isModLoaded("skysstructuremap")`, then that this class is there
+ * (`Class.forName("com.skystormer.skysstructuremap.api.StructureMapApi")`: versions before the API
+ * have none) and that [version] is at least the one it needs.
+ *
+ * Calls are made on the game's (client) thread unless said otherwise.
+ */
+object StructureMapApi {
+
+    /** This API's version: 1. Read it, never copy it into your mod as a constant. */
+    @JvmStatic
+    val version: Int get() = 1
+
+    // The world
+
+    /**
+     * The world you are in, as this mod names its files (a server's address, or `singleplayer-`
+     * and the world's folder), once its structures have been read; null outside a world or while
+     * they are still being read. Any thread.
+     */
+    @JvmStatic
+    val worldKey: String? get() = if (StructureStore.isOpen && !StructureStore.loading) StructureStore.fileKey else null
+
+    /** The folder this mod keeps each world's files in, for an add-on to keep its own beside them; null outside a world. */
+    @JvmStatic
+    val worldFolder: Path? get() = StructureStore.folder
+
+    // Settings
+
+    /** Whether this mod shows anything on the maps at all (its own switch for everything). Any thread. */
+    @JvmStatic
+    val showing: Boolean get() = Config.show
+
+    /** Every kind of structure this mod knows, in the order its legend lists them. Any thread. */
+    @JvmStatic
+    fun kinds(): List<ApiKind> = KINDS
+
+    /** The kind with [id], or null if this version does not know it. Any thread. */
+    @JvmStatic
+    fun kind(id: String): ApiKind? = KINDS_BY_ID[id]
+
+    /** Whether the player sends [kind] to friends (the settings' Sharing tab). False for a kind not known. Any thread. */
+    @JvmStatic
+    fun isSent(kind: String): Boolean = StructureType.byId(kind)?.let(Config::isSent) ?: false
+
+    /** Whether the player takes [kind] from friends (the settings' Sharing tab). False for a kind not known. Any thread. */
+    @JvmStatic
+    fun isReceived(kind: String): Boolean = StructureType.byId(kind)?.let(Config::isReceived) ?: false
+
+    /**
+     * Says this add-on shares structures with other players: the settings then show a Sharing tab,
+     * where the player picks which kinds are sent ([isSent]) and taken ([isReceived]).
+     */
+    @JvmStatic
+    fun sharesStructures() {
+        Addons.sharing = true
+    }
+
+    // The structures found
+
+    /** Every structure found in this world, in every dimension. Any thread. */
+    @JvmStatic
+    fun structures(): List<ApiStructure> = StructureStore.all.map(::toApi)
+
+    /** The structures found in [dimension] (`minecraft:overworld`, say). */
+    @JvmStatic
+    fun structuresIn(dimension: String): List<ApiStructure> = StructureStore.inDimension(dimension).map(::toApi)
+
+    /** The structure with [id], or null. */
+    @JvmStatic
+    fun structure(id: String): ApiStructure? = StructureStore.byId(id)?.let(::toApi)
+
+    /**
+     * Puts [structure] on the map as found, or replaces the one with its id. Saved within a few
+     * seconds. Answers false, and does nothing, for a kind this version does not know or outside a
+     * world. One the player deleted is put back: ask [isDeleted] first to leave those alone.
+     */
+    @JvmStatic
+    fun put(structure: ApiStructure): Boolean {
+        if (!StructureStore.isOpen) return false
+        val s = fromApi(structure) ?: return false
+        StructureStore.put(s)
+        // It may already be in view but not visited: it is the saved one now, as a paste does.
+        Tracker.detections.filter { it.storedId == null && it.type == s.type && it.dimension == s.dimension && it.box?.overlaps(s.box) == true }
+            .forEach { it.storedId = s.id }
+        return true
+    }
+
+    /**
+     * Takes the structure with [id] off the map, without counting it as deleted by the player:
+     * seen again, it is found as any other. For one an add-on put there and takes back.
+     */
+    @JvmStatic
+    fun remove(id: String) {
+        StructureStore.drop(id)
+        Tracker.detections.filter { it.storedId == id }.forEach { it.storedId = null }
+    }
+
+    /** Whether the player deleted a structure of [kind] in [dimension] at [box] (deleted ones are not added back when seen). */
+    @JvmStatic
+    fun isDeleted(kind: String, dimension: String, box: ApiBox): Boolean =
+        StructureType.byId(kind)?.let { StructureStore.isDeleted(it, dimension, box.toBox()) } ?: false
+
+    /**
+     * Whether [a] and [b] are one structure, as this mod tells: the same kind and dimension, boxes
+     * that are one, and nothing (crossroads, centres, start rooms) saying they are two. Any thread.
+     */
+    @JvmStatic
+    fun isSame(a: ApiStructure, b: ApiStructure): Boolean {
+        val x = fromApi(a) ?: return false
+        val y = fromApi(b) ?: return false
+        return StructureStore.sameSaved(x, y)
+    }
+
+    // Hiding
+
+    /** Asked, for each structure about to be drawn, whether it is left off the maps for now. Any thread, often: keep it quick. */
+    fun interface Hider {
+        fun hides(id: String, kind: String): Boolean
+    }
+
+    /** Adds [hider]: the structures it says are hidden are left off the maps (and stay saved). Any thread. */
+    @JvmStatic
+    fun addHider(hider: Hider) {
+        Addons.addStructureHider { hider.hides(it.id, it.type.id) }
+    }
+
+    /** Call when what a [Hider] hides may have changed: what is drawn is worked out again. Any thread. */
+    @JvmStatic
+    fun hidingChanged() = Addons.hidingChanged()
+
+    private val KINDS: List<ApiKind> = StructureType.entries.map { ApiKind(it.id, it.displayName, it.plural, it.dimension) }
+    private val KINDS_BY_ID: Map<String, ApiKind> = KINDS.associateBy { it.id }
+
+    private fun toApi(s: Structure) = ApiStructure(
+        id = s.id, kind = s.type.id, dimension = s.dimension, box = s.box.toApi(), discovered = s.discovered,
+        variant = s.variant, completed = s.completed, pieces = s.pieces.map { ApiPiece(it.kind, it.box.toApi()) },
+        centre = s.centre?.toApi(), startChunk = s.start,
+    )
+
+    private fun fromApi(s: ApiStructure): Structure? {
+        val type = StructureType.byId(s.kind) ?: return null
+        return Structure(
+            s.id, type, s.dimension, s.box.toBox(), s.discovered, s.variant,
+            pieces = s.pieces.map { Piece(it.kind, it.box.toBox()) }, completed = s.completed,
+            centre = s.centre?.toBox(), start = s.startChunk,
+        )
+    }
+
+    private fun Box.toApi() = ApiBox(minX, minY, minZ, maxX, maxY, maxZ)
+    private fun ApiBox.toBox() = Box(minX, minY, minZ, maxX, maxY, maxZ)
+}
+
+/** A kind of structure: its [id] (as the API names kinds), its [name] and [plural] as shown, and the [dimension] it is found in. */
+class ApiKind(val id: String, val name: String, val plural: String, val dimension: String) {
+    override fun toString() = id
+}
+
+/** A box of blocks, corners included. */
+data class ApiBox(val minX: Int, val minY: Int, val minZ: Int, val maxX: Int, val maxY: Int, val maxZ: Int)
+
+/** A piece of a structure (a fortress's room or bridge), of a [kind] this mod names. */
+data class ApiPiece(val kind: String, val box: ApiBox)
+
+/**
+ * A structure as the API passes it. [id] is this mod's own for it (any text for a new one: a
+ * random UUID, say); [kind] is a kind's id; [discovered] is when, in ms since 1970; [pieces],
+ * [centre] (an ancient city's centre or a mineshaft's start room) and [startChunk] (the chunk the
+ * game started it in) help tell two close together apart, and may be left empty.
+ *
+ * Plain on purpose: later versions add to it only with a new constructor, keeping this one.
+ */
+class ApiStructure(
+    val id: String,
+    val kind: String,
+    val dimension: String,
+    val box: ApiBox,
+    val discovered: Long,
+    val variant: String? = null,
+    val completed: Boolean = false,
+    val pieces: List<ApiPiece> = emptyList(),
+    val centre: ApiBox? = null,
+    val startChunk: Pair<Int, Int>? = null,
+) {
+    /** The same structure with [completed] as given. */
+    fun withCompleted(completed: Boolean) = ApiStructure(id, kind, dimension, box, discovered, variant, completed, pieces, centre, startChunk)
+
+    override fun equals(other: Any?) = other is ApiStructure && id == other.id && kind == other.kind && dimension == other.dimension &&
+        box == other.box && discovered == other.discovered && variant == other.variant && completed == other.completed &&
+        pieces == other.pieces && centre == other.centre && startChunk == other.startChunk
+
+    override fun hashCode() = id.hashCode() * 31 + box.hashCode()
+
+    override fun toString() = "$kind $id in $dimension at $box"
+}
