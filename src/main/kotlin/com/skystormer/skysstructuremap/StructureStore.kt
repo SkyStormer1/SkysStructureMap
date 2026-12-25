@@ -140,7 +140,7 @@ object StructureStore {
         // Read and checked for duplicates off the game's thread: 70 to 120 ms for 25,000 structures.
         val run = ++opened
         loading = true
-        val reading = Saves.read { read(path)?.let { it to joinDuplicates(it.structures) } }
+        val reading = Saves.read { readPatiently(path) { run == opened }?.let { it to joinDuplicates(it.structures) } }
         Thread({
             val read = try { reading.get() } catch (e: Exception) {
                 Log.error("Could not take in $path", e)
@@ -676,6 +676,26 @@ object StructureStore {
     fun undelete(type: StructureType, dimension: String, box: Box) {
         val world = Worlds.of(dimension)
         deleted = deleted.filterNot { it.type == type && it.dimension == dimension && it.world == world && Specs.sameStructure(type, it.box, box) }
+    }
+
+    /**
+     * [read], tried again for a while where something else has the file open (a virus scanner, a backup): it is over in
+     * a moment, and given up on, nothing found in this world would be saved until you join again. Off the game's thread,
+     * and no longer than [wanted]: you may have left.
+     */
+    fun readPatiently(path: Path, tries: Int = 40, wait: Long = 500L, wanted: () -> Boolean = { true }): Contents? {
+        for (i in 1 until tries) {
+            try {
+                return if (Files.exists(path)) parse(Files.readString(path)) else Contents()
+            } catch (e: java.nio.charset.CharacterCodingException) {
+                break
+            } catch (e: java.io.IOException) {
+                if (i == 1) Log.warn("Could not read {} yet, trying again for a while: {}", path, e.toString())
+                if (!wanted()) return null
+                Thread.sleep(wait)
+            }
+        }
+        return read(path)
     }
 
     /** The file at [path] ([parse]); empty when there is none yet, null when it cannot be read. */

@@ -78,6 +78,20 @@ class StoreTest {
     }
 
     @Test
+    fun aFileHeldForAMomentIsReadOnceItIsLetGo(@TempDir folder: Path) {
+        // A folder of that name cannot be read as a file; then the file is there.
+        val file = folder.resolve("server.json")
+        Files.createDirectory(file)
+        val letGo = Thread { Thread.sleep(150); Files.delete(file); Files.writeString(file, StructureStore.write(StructureStore.Contents(listOf(hut)))) }
+        letGo.start()
+        assertEquals(listOf(hut), StructureStore.readPatiently(file, tries = 100, wait = 20)!!.structures.ifEmpty { letGo.join(); StructureStore.readPatiently(file)!!.structures })
+        Files.delete(file)
+        Files.createDirectory(file)
+        assertNull(StructureStore.readPatiently(file, tries = 3, wait = 1), "but not for ever")
+        assertNull(StructureStore.readPatiently(file, tries = 1000, wait = 1000) { false }, "nor once you have left")
+    }
+
+    @Test
     fun aGoodFileIsOpenedSavedAndReadAgain(@TempDir folder: Path) {
         val file = folder.resolve("server.json")
         StructureStore.openAt(file, "server")
