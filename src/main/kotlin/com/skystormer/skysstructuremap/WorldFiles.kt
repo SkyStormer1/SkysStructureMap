@@ -1,0 +1,53 @@
+package com.skystormer.skysstructuremap
+
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.path.name
+
+/** What this mod's files for a server or a world on this computer are named after. */
+object WorldFiles {
+
+    fun ofServer(address: String): String = safe(address)
+
+    /**
+     * The key of the world on this computer in the save folder [folder]. By its folder and not its
+     * name in the list, which two worlds can share. A name with letters no file name here keeps
+     * gets a few digits of its own, or `世界` and `生存` would both be `__`.
+     */
+    fun ofSave(folder: String): String {
+        val plain = safe(folder)
+        val lost = folder.any { it != ' ' && !SAFE.matches(it.toString()) }
+        return "singleplayer-$plain" + if (lost) "-%08x".format(folder.hashCode()) else ""
+    }
+
+    /** What [ofSave] was before it went by the folder: the world's name in the list. */
+    fun ofSaveBefore(name: String): String = "singleplayer-${safe(name)}"
+
+    /**
+     * Gives the world with [key] the files kept in [folder] under its name in the list ([before]),
+     * once: when it has none, and no other world of [saves] (their folders' names) goes by that key.
+     * Another's are left alone: which of the two a structure in them is from is not known.
+     */
+    fun takeOver(folder: Path, key: String, before: String, saves: List<String>) {
+        val old = folder.resolve("$before.json")
+        if (key == before || Files.exists(folder.resolve("$key.json")) || !Files.exists(old)) return
+        val others = saves.map(::ofSave).filter { it != key }
+        if (before in others) {
+            Log.info("{} stays with the world whose folder has that name; this one starts its own, {}.json", old, key)
+            return
+        }
+        // Everything kept beside it goes along, unless it could be a world's whose key only starts the same.
+        val alone = others.none { it.startsWith("$before.") }
+        val files = Files.list(folder).use { all ->
+            all.filter { Files.isRegularFile(it) && (it == old || alone && it.name.startsWith("$before.")) }.toList()
+        }
+        // The structures last: until they are there, this is tried again.
+        for (file in files.sortedBy { it == old }) Files.move(file, folder.resolve(key + file.name.removePrefix(before)))
+        Log.info("Took over {} file(s) kept as {} for this world, now {}", files.size, before, key)
+    }
+
+    private val SAFE = Regex("[A-Za-z0-9._-]")
+    private val UNSAFE = Regex("[^A-Za-z0-9._-]")
+
+    fun safe(text: String): String = text.replace(UNSAFE, "_").ifEmpty { "_" }
+}

@@ -19,6 +19,9 @@ object ChunkScanner {
 
     private var failed = false
 
+    /** How far out, in chunks, [lookAgain] goes: the whole of most render distances. */
+    const val LOOK_AGAIN_CHUNKS = 16
+
     /**
      * Looks again at every chunk loaded around you, as if it had just arrived. Everything found so
      * far in this dimension is let go of first, so a structure whose blocks were there all along
@@ -26,7 +29,7 @@ object ChunkScanner {
      *
      * Answers how many chunks were looked at.
      */
-    fun lookAgain(level: ClientLevel, around: net.minecraft.core.BlockPos, chunks: Int): Int {
+    fun lookAgain(level: ClientLevel, around: net.minecraft.core.BlockPos, chunks: Int = LOOK_AGAIN_CHUNKS): Int {
         Tracker.clear()
         var looked = 0
         val middleX = around.x shr 4
@@ -43,6 +46,7 @@ object ChunkScanner {
 
     fun scan(level: ClientLevel, chunk: LevelChunk) {
         try {
+            Tracker.entered(level)
             val dimension = dimensionId(level)
             val minSectionY = chunk.getSectionYFromSectionIndex(0)
             for ((type, found) in find(chunk.sections, minSectionY, chunk.pos.minBlockX, chunk.pos.minBlockZ, dimension)) {

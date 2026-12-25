@@ -49,6 +49,12 @@ object StructureMapClient : ClientModInitializer {
     private fun watchWorlds() {
         ClientPlayConnectionEvents.JOIN.register { _, _, client ->
             client.execute {
+                // A server that sends you to another of its worlds can join you again without a
+                // disconnect: what belongs to the one before is let go of first.
+                if (StructureStore.isOpen || StructureStore.loading) {
+                    GhastPilot.clear()
+                    leave()
+                }
                 StructureStore.open(client)
                 RoundBorders.open(client)
                 GhastPilot.joined()
@@ -57,16 +63,32 @@ object StructureMapClient : ClientModInitializer {
         ClientPlayConnectionEvents.DISCONNECT.register { _, client ->
             client.execute {
                 GhastPilot.disconnected()
-                RoundBorders.close()
-                BobbyScan.stop(quietly = true)
-                BobbyCoverage.clear()
-                StructureStore.close()
-                StructureShare.clear()
-                Tracker.clear()
-                // Whatever was being saved is written before the game can close.
-                Saves.flush()
+                leave()
             }
         }
+    }
+
+    /** Saves and lets go of everything kept for the world you were in. */
+    private fun leave() {
+        RoundBorders.close()
+        BobbyScan.stop(quietly = true)
+        BobbyCoverage.clear()
+        StructureStore.close()
+        StructureShare.clear()
+        Tracker.clear()
+        Worlds.leave()
+        // Whatever was being saved is written before the game can close.
+        Saves.flush()
+    }
+
+    /** Keeps to the world the map mod is on. Another one picked while you stand there: all in sight is looked at anew, for that one. */
+    private fun followWorld(client: Minecraft) {
+        if (!Worlds.tick(client)) return
+        val level = client.level ?: return
+        val player = client.player ?: return
+        Log.info("This is another world of the server now ({}); looking at what is in sight again", Worlds.of(dimensionId(level)) ?: "the main one")
+        BobbyScan.stop(quietly = true)
+        ChunkScanner.lookAgain(level, player.blockPosition())
     }
 
     /** A structure shared in chat becomes a message with an add button; everything else is untouched. */
@@ -162,6 +184,7 @@ object StructureMapClient : ClientModInitializer {
             Menus.say(if (Config.spawnBoxesInWorld) "Spawn boxes shown in the world" else "Spawn boxes hidden in the world")
         }
         try {
+            followWorld(client)
             Tracker.tick(client)
         } catch (e: Throwable) {
             Log.error("Structure tracking failed this tick", e)

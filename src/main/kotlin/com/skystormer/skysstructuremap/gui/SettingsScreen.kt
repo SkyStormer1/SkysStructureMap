@@ -190,9 +190,9 @@ class SettingsScreen(private val parent: Screen?) : FramedScreen(Component.liter
         val here = player.blockPosition()
         // Anything deleted around here gets another chance, or looking again could not find it.
         val forgotten = StructureStore.forgetDeletedNear(
-            dimensionId(level), here.x, here.z, LOOK_AGAIN_CHUNKS * 16.0,
+            dimensionId(level), here.x, here.z, ChunkScanner.LOOK_AGAIN_CHUNKS * 16.0,
         )
-        val chunks = ChunkScanner.lookAgain(level, here, LOOK_AGAIN_CHUNKS)
+        val chunks = ChunkScanner.lookAgain(level, here, ChunkScanner.LOOK_AGAIN_CHUNKS)
         Menus.tell(
             "Looked again through $chunks chunks around you" +
                 if (forgotten > 0) ", and $forgotten you had deleted here can be found again" else ""
@@ -276,9 +276,6 @@ class SettingsScreen(private val parent: Screen?) : FramedScreen(Component.liter
     private companion object {
         /** The tab shown, kept while the game runs so the screen opens where you left it. */
         var shown = Tab.GENERAL
-
-        /** How far out, in chunks, "Look again" goes: the whole of most render distances. */
-        const val LOOK_AGAIN_CHUNKS = 16
 
         const val WIDTH = 240
         const val ROW = 20

@@ -15,6 +15,17 @@ data class Box(val minX: Int, val minY: Int, val minZ: Int, val maxX: Int, val m
     val sizeY: Int get() = maxY - minY + 1
     val sizeZ: Int get() = maxZ - minZ + 1
 
+    /**
+     * Whether a structure could have this box: the right way round, inside the world, and no bigger
+     * than any structure. Worked out in longs: a box from a chat line or a file can be so wide that
+     * its size as an int comes out negative.
+     */
+    fun isPossible(): Boolean =
+        minX <= maxX && minY <= maxY && minZ <= maxZ &&
+            minX >= -WORLD_EDGE && maxX <= WORLD_EDGE && minZ >= -WORLD_EDGE && maxZ <= WORLD_EDGE &&
+            minY >= -MOST_HIGH && maxY <= MOST_HIGH &&
+            maxX.toLong() - minX < MOST_ACROSS && maxZ.toLong() - minZ < MOST_ACROSS && maxY.toLong() - minY < MOST_ACROSS
+
     fun union(other: Box) = Box(
         minOf(minX, other.minX), minOf(minY, other.minY), minOf(minZ, other.minZ),
         maxOf(maxX, other.maxX), maxOf(maxY, other.maxY), maxOf(maxZ, other.maxZ),
@@ -71,6 +82,14 @@ data class Box(val minX: Int, val minY: Int, val minZ: Int, val maxX: Int, val m
     fun describeSize(): String = "$sizeX × $sizeZ blocks, $sizeY high"
 
     companion object {
+        private const val WORLD_EDGE = 30_000_000
+        private const val MOST_HIGH = 4096
+        private const val MOST_ACROSS = 4096
+
+        /** The box between two corners, whichever way round they are: an old file has one saved inside out. */
+        fun between(x: Int, y: Int, z: Int, x2: Int, y2: Int, z2: Int) =
+            Box(minOf(x, x2), minOf(y, y2), minOf(z, z2), maxOf(x, x2), maxOf(y, y2), maxOf(z, z2))
+
         fun of(x: Int, y: Int, z: Int) = Box(x, y, z, x, y, z)
     }
 }

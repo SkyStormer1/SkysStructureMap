@@ -110,11 +110,7 @@ object StructureShare {
      * any structure and inside the world, in a dimension that is an id. Anything else is ignored.
      */
     private fun isValid(shared: Shared): Boolean {
-        val b = shared.box
-        return b.minX <= b.maxX && b.minY <= b.maxY && b.minZ <= b.maxZ &&
-            b.sizeX <= MAX_SIZE && b.sizeY <= MAX_SIZE && b.sizeZ <= MAX_SIZE &&
-            Math.abs(b.minX) <= MAX_COORDINATE && Math.abs(b.minZ) <= MAX_COORDINATE &&
-            b.minY >= -MAX_HEIGHT && b.maxY <= MAX_HEIGHT &&
+        return shared.box.isPossible() &&
             DIMENSION.matches(shared.dimension) && (shared.variant?.length ?: 0) <= MAX_VARIANT
     }
 
@@ -213,7 +209,7 @@ object StructureShare {
         if (existing != null) return false
         // Adding it yourself undoes having deleted it.
         StructureStore.undelete(shared.type, shared.dimension, shared.box)
-        val structure = Structure(UUID.randomUUID().toString(), shared.type, shared.dimension, shared.box, System.currentTimeMillis(), shared.variant)
+        val structure = Structure(UUID.randomUUID().toString(), shared.type, shared.dimension, shared.box, System.currentTimeMillis(), shared.variant, world = Worlds.of(shared.dimension))
         StructureStore.put(structure)
         // It may already be in view but not visited: it is the saved one now.
         Tracker.detections.filter { it.type == shared.type && it.dimension == shared.dimension && it.box?.overlaps(shared.box) == true }
@@ -272,9 +268,6 @@ object StructureShare {
     private const val MAX_LINE = 512
 
     // Far beyond any structure or world, so only nonsense is turned away.
-    private const val MAX_SIZE = 4096
-    private const val MAX_COORDINATE = 30_000_000
-    private const val MAX_HEIGHT = 4096
     private const val MAX_VARIANT = 64
     private val DIMENSION = Regex("[a-z0-9_.-]{1,64}:[a-z0-9_./-]{1,128}")
 

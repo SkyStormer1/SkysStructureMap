@@ -126,6 +126,9 @@ copy of Minecraft:
   middle of the game's border unless told where). It says how far inside the border you stand, the route keeps 8
   blocks inside it, and `ghast border off` takes it away. Check the server's rules before letting it fly.
 - Discoveries are saved per server, in `config/skysstructuremap/`.
+- On a server with several worlds behind one address (a lobby and a survival world, say), each structure is kept
+  with the world Xaero's World Map has picked, by its own **Map Selection** setting for that server. With **Single**,
+  Xaero's default, they share one map and so do the structures; **World Spawn** tells them apart.
 
 ## Structures
 

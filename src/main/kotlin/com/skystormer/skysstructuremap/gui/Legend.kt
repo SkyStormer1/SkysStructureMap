@@ -179,7 +179,7 @@ object Legend {
                 graphics.blit(RenderPipelines.GUI_TEXTURED, Icons.id(type), 2, top + 1, 0f, 0f, 9, 9, 16, 16, 16, 16,
                     if (shown) -1 else 0x60FFFFFF)
                 graphics.text(font, type.plural, 13, top + 2, if (shown) 0xFFFFFFFF.toInt() else OFF, false)
-                val count = (foundCounts.of(StructureStore.all)[type] ?: 0).toString()
+                val count = (foundCounts.of(StructureStore.inThisWorld)[type] ?: 0).toString()
                 graphics.text(font, count, baseWidth - 3 - DockPanel.BAR - 3 - font.width(count), top + 2, if (shown) 0xFFD0D0D0.toInt() else OFF, false)
                 if (over) tooltip(graphics, "${if (shown) "Hide" else "Show"} ${type.plural.lowercase()} on the map", mouseX, mouseY)
             }

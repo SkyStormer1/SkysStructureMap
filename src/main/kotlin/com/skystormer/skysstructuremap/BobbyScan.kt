@@ -26,6 +26,7 @@ object BobbyScan {
         val minecraft = Minecraft.getInstance()
         val level = minecraft.level
         if (level == null || minecraft.player == null) return Menus.tell("Join a world first")
+        if (!Worlds.settled) return Menus.tell("Still finding out which world this is: try again in a moment")
         if (!StructureStore.isOpen) return Menus.tell("No structures file is open for this world, so nothing could be saved")
         if (running != null) return Menus.tell("Already scanning Bobby's cache; /${StructureShare.COMMAND} bobby stop stops it")
         val found = try {

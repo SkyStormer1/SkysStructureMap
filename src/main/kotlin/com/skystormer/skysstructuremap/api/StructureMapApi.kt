@@ -8,6 +8,7 @@ import com.skystormer.skysstructuremap.Structure
 import com.skystormer.skysstructuremap.StructureStore
 import com.skystormer.skysstructuremap.StructureType
 import com.skystormer.skysstructuremap.Tracker
+import com.skystormer.skysstructuremap.Worlds
 import java.nio.file.Path
 
 /**
@@ -36,10 +37,11 @@ object StructureMapApi {
     /**
      * The world you are in, as this mod names its files (a server's address, or `singleplayer-`
      * and the world's folder), once its structures have been read; null outside a world or while
-     * they are still being read. Any thread.
+     * they are still being read, or when the file could not be read: nothing found is then known, which is
+     * not the same as nothing having been found. Any thread.
      */
     @JvmStatic
-    val worldKey: String? get() = if (StructureStore.isOpen && !StructureStore.loading) StructureStore.fileKey else null
+    val worldKey: String? get() = if (StructureStore.isOpen && !StructureStore.loading && !StructureStore.locked) StructureStore.fileKey else null
 
     /** The folder this mod keeps each world's files in, for an add-on to keep its own beside them; null outside a world. */
     @JvmStatic
@@ -78,13 +80,16 @@ object StructureMapApi {
 
     // The structures found
 
-    /** Every structure found in this world, in every dimension. Any thread. */
-    @JvmStatic
-    fun structures(): List<ApiStructure> = StructureStore.all.map(::toApi)
+    // A server can have several worlds behind one address ([Worlds]). Version 1 knows only its main one, so an
+    // add-on sharing structures never mixes two worlds, nor takes going to another for everything having been deleted.
 
-    /** The structures found in [dimension] (`minecraft:overworld`, say). */
+    /** Every structure found in this server's main world (nearly every server has only the one), in every dimension. Any thread. */
     @JvmStatic
-    fun structuresIn(dimension: String): List<ApiStructure> = StructureStore.inDimension(dimension).map(::toApi)
+    fun structures(): List<ApiStructure> = StructureStore.inMainWorld.map(::toApi)
+
+    /** The structures found in the main world's [dimension] (`minecraft:overworld`, say). */
+    @JvmStatic
+    fun structuresIn(dimension: String): List<ApiStructure> = StructureStore.inDimension(dimension, world = null).map(::toApi)
 
     /** The structure with [id], or null. */
     @JvmStatic
@@ -92,14 +97,18 @@ object StructureMapApi {
 
     /**
      * Puts [structure] on the map as found, or replaces the one with its id. Saved within a few
-     * seconds. Answers false, and does nothing, for a kind this version does not know or outside a
-     * world. One the player deleted is put back: ask [isDeleted] first to leave those alone.
+     * seconds. Answers false, and does nothing, for a kind this version does not know, a box no
+     * structure could have, or outside a world. One the player deleted is put back: ask [isDeleted] first to leave those alone.
      */
     @JvmStatic
     fun put(structure: ApiStructure): Boolean {
         if (!StructureStore.isOpen) return false
         val s = fromApi(structure) ?: return false
-        StructureStore.put(s)
+        if (!s.box.isPossible()) return false
+        // What this API does not pass on stays as it was: its world, and the player's own switch for its outline.
+        val old = StructureStore.byId(s.id)
+        StructureStore.put(if (old == null) s else s.copy(world = old.world, outlined = old.outlined))
+        if (old?.world != Worlds.of(s.dimension)) return true
         // It may already be in view but not visited: it is the saved one now, as a paste does.
         Tracker.detections.filter { it.storedId == null && it.type == s.type && it.dimension == s.dimension && it.box?.overlaps(s.box) == true }
             .forEach { it.storedId = s.id }
@@ -119,7 +128,7 @@ object StructureMapApi {
     /** Whether the player deleted a structure of [kind] in [dimension] at [box] (deleted ones are not added back when seen). */
     @JvmStatic
     fun isDeleted(kind: String, dimension: String, box: ApiBox): Boolean =
-        StructureType.byId(kind)?.let { StructureStore.isDeleted(it, dimension, box.toBox()) } ?: false
+        StructureType.byId(kind)?.let { StructureStore.isDeleted(it, dimension, box.toBox(), world = null) } ?: false
 
     /**
      * Whether [a] and [b] are one structure, as this mod tells: the same kind and dimension, boxes

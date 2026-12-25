@@ -1,0 +1,181 @@
+package com.skystormer.skysstructuremap
+
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertSame
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.path.name
+
+/** Worlds behind one address kept apart the way Xaero's map tells them, and what each world's files are called. */
+class WorldsTest {
+
+    private val main = "mw\$default"
+    private val box = Box(96, 67, -160, 103, 73, -152)
+
+    private fun hut(id: String, world: String?) = Structure(id, StructureType.WITCH_HUT, OVERWORLD, box, 1L, world = world)
+
+    @BeforeEach
+    fun open() = Worlds.open(mapOf(OVERWORLD to main))
+
+    private fun settle(vararg ids: Pair<String, String>) = Worlds.take(WorldReading(mapOf(*ids), settled = true, byHand = false), OVERWORLD)
+
+    @AfterEach
+    fun leave() {
+        StructureStore.all.map { it.id }.forEach(StructureStore::drop)
+        Worlds.leave()
+    }
+
+    @Test
+    fun xaerosOnlyWorldIsTheMainOne() {
+        assertFalse(settle(OVERWORLD to main, NETHER to ""), "nothing changed")
+        assertTrue(Worlds.settled)
+        assertNull(Worlds.of(OVERWORLD))
+        assertEquals(OVERWORLD, Worlds.key(OVERWORLD))
+    }
+
+    @Test
+    fun nothingIsSettledUntilXaeroIs() {
+        Worlds.take(null, OVERWORLD)
+        assertFalse(Worlds.settled, "no map yet")
+        Worlds.take(WorldReading(mapOf(OVERWORLD to "mw0,1,0"), settled = false, byHand = false), OVERWORLD)
+        assertFalse(Worlds.settled)
+        assertNull(Worlds.of(OVERWORLD), "an id from before it settled may be the last world's")
+        // Not 200: what it says to the player then needs the game.
+        repeat(190) { Worlds.take(WorldReading(emptyMap(), settled = false, byHand = true), OVERWORLD) }
+        assertFalse(Worlds.settled, "picked by hand: it waits")
+    }
+
+    @Test
+    fun withoutAMapItGoesOnAfterAWhile() {
+        repeat(199) { Worlds.take(null, OVERWORLD) }
+        assertFalse(Worlds.settled)
+        Worlds.take(null, OVERWORLD)
+        assertTrue(Worlds.settled)
+        assertNull(Worlds.of(OVERWORLD))
+    }
+
+    @Test
+    fun anotherWorldPickedWhileThereIsNoticedOnce() {
+        settle(OVERWORLD to main)
+        assertTrue(settle(OVERWORLD to "mw3,1,-2"))
+        assertEquals("mw3,1,-2", Worlds.of(OVERWORLD))
+        assertFalse(settle(OVERWORLD to "mw3,1,-2"))
+        assertFalse(settle(OVERWORLD to "mw3,1,-2", NETHER to "mw9,1,9"), "another dimension's is not where you are")
+        assertTrue(settle(OVERWORLD to main), "and back")
+    }
+
+    @Test
+    fun eachWorldShowsOnlyItsOwn() {
+        StructureStore.put(hut("main", null))
+        StructureStore.put(hut("lobby", "mw3,1,-2"))
+        settle(OVERWORLD to main)
+        assertEquals(listOf("main"), StructureStore.inDimension(OVERWORLD).map { it.id })
+        assertEquals(listOf("main"), StructureStore.inThisWorld.map { it.id })
+        settle(OVERWORLD to "mw3,1,-2")
+        assertEquals(listOf("lobby"), StructureStore.inDimension(OVERWORLD).map { it.id })
+        assertSame(StructureStore.inThisWorld, StructureStore.inThisWorld, "the same list while nothing changed")
+        assertEquals(listOf("lobby"), StructureStore.inThisWorld.map { it.id })
+        // Changed in place in the list kept by world.
+        StructureStore.put(hut("lobby", "mw3,1,-2").copy(completed = true))
+        assertTrue(StructureStore.inDimension(OVERWORLD).single().completed)
+    }
+
+    @Test
+    fun twoAtOneSpotInTwoWorldsAreTwo() {
+        assertFalse(StructureStore.sameSaved(hut("a", null), hut("b", "mw3,1,-2")))
+        assertFalse(StructureStore.sameSaved(hut("a", "mw1,1,1"), hut("b", "mw3,1,-2")))
+    }
+
+    @Test
+    fun deletedInOneWorldIsNotDeletedInAnother() {
+        StructureStore.put(hut("gone", "mw3,1,-2"))
+        StructureStore.remove("gone")
+        assertEquals("mw3,1,-2", StructureStore.deleted.last().world)
+        assertNull(StructureStore.deleted.lastOrNull { it.world == null })
+    }
+
+    @Test
+    fun theWorldIsSavedAndTheMainOneSaysNothing() {
+        val text = StructureStore.write(StructureStore.Contents(listOf(hut("main", null), hut("lobby", "mw3,1,-2"))))
+        assertEquals(1, Regex("\"world\"").findAll(text).count(), "a file with one world is as it always was")
+        assertEquals(listOf(null, "mw3,1,-2"), StructureStore.parse(text)!!.structures.map { it.world })
+    }
+
+    @Test
+    fun addOnsSeeTheMainWorldWhereverYouAre() {
+        StructureStore.put(hut("main", null))
+        StructureStore.put(hut("lobby", "mw3,1,-2"))
+        settle(OVERWORLD to "mw3,1,-2")
+        val api = com.skystormer.skysstructuremap.api.StructureMapApi
+        assertEquals(listOf("main"), api.structures().map { it.id })
+        assertEquals(listOf("main"), api.structuresIn(OVERWORLD).map { it.id })
+    }
+
+    @Test
+    fun theFirstWorldYouAreInIsTheMainOneWhateverItsId() {
+        // Saved before worlds were told apart, on a map that Xaero calls something else.
+        Worlds.open(emptyMap())
+        StructureStore.put(hut("old", null))
+        assertFalse(settle(OVERWORLD to "mw0,1,0", NETHER to "cm\$1"))
+        assertEquals(listOf("old"), StructureStore.inDimension(OVERWORLD).map { it.id }, "nothing leaves the map on updating")
+        assertEquals(mapOf(OVERWORLD to "mw0,1,0"), Worlds.mains, "only where you are: the Nether's is not known by looking")
+        assertNull(Worlds.of(NETHER))
+        assertTrue(settle(OVERWORLD to "mw7,1,0"))
+        assertEquals(emptyList<Structure>(), StructureStore.inDimension(OVERWORLD))
+    }
+
+    @Test
+    fun theMainWorldIsRemembered() {
+        val mains = mapOf(OVERWORLD to "mw0,1,0", NETHER to main)
+        assertEquals(mains, StructureStore.parse(StructureStore.write(StructureStore.Contents(mains = mains)))!!.mains)
+        assertEquals(emptyMap<String, String>(), StructureStore.parse("{\"structures\": [], \"main_worlds\": 5}")!!.mains)
+    }
+
+    @Test
+    fun nothingIsSettledBeforeTheFileIsRead() {
+        Worlds.leave()
+        settle(OVERWORLD to main)
+        assertFalse(Worlds.settled)
+    }
+
+    // File names
+
+    @Test
+    fun aWorldIsNamedByItsFolder() {
+        assertEquals("singleplayer-New_World", WorldFiles.ofSave("New World"))
+        assertNotEquals(WorldFiles.ofSave("New World"), WorldFiles.ofSave("New World (1)"))
+        assertNotEquals(WorldFiles.ofSave("世界"), WorldFiles.ofSave("生存"))
+        assertEquals("mc.siteb.xyz", WorldFiles.ofServer("mc.siteb.xyz"))
+    }
+
+    private fun files(folder: Path) = Files.list(folder).use { all -> all.map { it.name }.toList() }.sorted()
+
+    @Test
+    fun aRenamedWorldKeepsItsStructures(@TempDir folder: Path) {
+        Files.writeString(folder.resolve("singleplayer-Castle.json"), "mine")
+        Files.writeString(folder.resolve("singleplayer-Castle.borders.json"), "borders")
+        Files.writeString(folder.resolve("singleplayer-Castles.json"), "another's")
+        WorldFiles.takeOver(folder, WorldFiles.ofSave("New World"), "singleplayer-Castle", listOf("New World", "Castles"))
+        assertEquals(listOf("singleplayer-Castles.json", "singleplayer-New_World.borders.json", "singleplayer-New_World.json"), files(folder))
+        assertEquals("mine", Files.readString(folder.resolve("singleplayer-New_World.json")))
+    }
+
+    @Test
+    fun aFileOfAnotherWorldIsNeverTaken(@TempDir folder: Path) {
+        Files.writeString(folder.resolve("singleplayer-New_World.json"), "the first's")
+        WorldFiles.takeOver(folder, WorldFiles.ofSave("New World (1)"), "singleplayer-New_World", listOf("New World", "New World (1)"))
+        assertEquals(listOf("singleplayer-New_World.json"), files(folder))
+        // Nor is one it has already written over.
+        Files.writeString(folder.resolve("singleplayer-Mine.json"), "mine")
+        WorldFiles.takeOver(folder, "singleplayer-Mine", "singleplayer-New_World", listOf("Mine"))
+        assertEquals("mine", Files.readString(folder.resolve("singleplayer-Mine.json")))
+    }
+}

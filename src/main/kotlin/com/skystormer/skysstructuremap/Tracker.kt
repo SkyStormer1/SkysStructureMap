@@ -3,6 +3,7 @@ package com.skystormer.skysstructuremap
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
 import it.unimi.dsi.fastutil.longs.LongArrayList
 import net.minecraft.client.Minecraft
+import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
 import net.minecraft.world.level.block.Blocks
@@ -35,6 +36,7 @@ object Tracker {
     fun clear() {
         startOver()
         dimension = null
+        level = null
     }
 
     /** Forgets every group, and everything kept about them by id elsewhere, which would otherwise pile up. */
@@ -46,6 +48,21 @@ object Tracker {
         VillageDrawing.clear()
         Markers.outlinedNearby.clear()
     }
+
+    /**
+     * A chunk of [level] came in. What was found in another level is let go of, though its dimension
+     * be named the same: a server with several worlds can send you from one to the next that way.
+     */
+    fun entered(level: ClientLevel) {
+        if (level === this.level) return
+        if (this.level != null) {
+            startOver()
+            dimension = null
+        }
+        this.level = level
+    }
+
+    private var level: ClientLevel? = null
 
     fun addBlocks(type: StructureType, dimension: String, found: List<ChunkScanner.SignatureBlock>) {
         if (dimension != this.dimension) {
@@ -60,7 +77,7 @@ object Tracker {
 
     fun tick(minecraft: Minecraft) {
         // Until what is saved has been read, nothing seen can be told from what is saved already.
-        if (StructureStore.loading) return
+        if (StructureStore.loading || !Worlds.settled) return
         val player = minecraft.player ?: return
         val level = minecraft.level ?: return
         val here = dimensionId(level)
@@ -759,6 +776,7 @@ object Tracker {
             pieces = if (detection.type == StructureType.MINESHAFT) emptyList() else detection.pieces,
             centre = detection.centre,
             start = detection.start,
+            world = Worlds.of(detection.dimension),
         )
         StructureStore.put(structure)
         detection.storedId = structure.id

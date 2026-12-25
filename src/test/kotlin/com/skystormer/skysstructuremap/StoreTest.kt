@@ -1,9 +1,14 @@
 package com.skystormer.skysstructuremap
 
+import com.skystormer.skysstructuremap.api.StructureMapApi
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Files
+import java.nio.file.Path
 
 /**
  * Deleting a structure and undoing it. No world is open, so nothing is written to a file, and
@@ -48,6 +53,54 @@ class StoreTest {
         assertNull(StructureStore.parse("{\"structures\": [ {\"id\": "), "half a file")
         assertNull(StructureStore.parse("{\"structures\": 5}"), "a list that is not one")
         assertEquals(0, StructureStore.parse("{\"structures\": [], \"deleted\": null}")!!.structures.size)
+    }
+
+    @Test
+    fun aFileThatCannotBeReadIsLeftAsItIs(@TempDir folder: Path) {
+        val file = folder.resolve("server.json")
+        val broken = "{\"structures\": [ {\"id\": \"hut-id\", "
+        Files.writeString(file, broken)
+        StructureStore.openAt(file, "server")
+        try {
+            assertTrue(StructureStore.locked)
+            assertNull(StructureMapApi.worldKey, "an add-on must not take this for a world with nothing found")
+            // Found, deleted and saved as ever: none of it may reach the file.
+            StructureStore.put(hut)
+            StructureStore.saveIfChanged()
+            StructureStore.remove(hut.id)
+        } finally {
+            StructureStore.close()
+        }
+        assertEquals(broken, Files.readString(file))
+        val copies = Files.list(folder.resolve("backups")).use { it.toList() }
+        assertEquals(listOf(broken), copies.map(Files::readString), "and its copy holds the same")
+        assertFalse(StructureStore.locked, "the next world is not locked")
+    }
+
+    @Test
+    fun aGoodFileIsOpenedSavedAndReadAgain(@TempDir folder: Path) {
+        val file = folder.resolve("server.json")
+        StructureStore.openAt(file, "server")
+        StructureStore.put(hut)
+        assertEquals("server", StructureMapApi.worldKey)
+        StructureStore.close()
+        StructureStore.openAt(file, "server")
+        assertEquals(listOf(hut), StructureStore.all)
+        StructureStore.close()
+    }
+
+    @Test
+    fun anEntryWithAnImpossibleBoxIsKeptButNotUsed() {
+        val text = """{"structures": [{"id": "x", "type": "mineshaft", "dimension": "minecraft:overworld", "box": [-30000000, 0, -30000000, 2120000000, 10, 2120000000], "discovered": 1}]}"""
+        val contents = StructureStore.parse(text)!!
+        assertEquals(0, contents.structures.size)
+        assertEquals(1, contents.unreadStructures.size)
+    }
+
+    @Test
+    fun aBoxSavedInsideOutIsTurnedRound() {
+        val text = """{"structures": [{"id": "x", "type": "mineshaft", "dimension": "minecraft:overworld", "box": [-1597, 16, 3462, -1592, 17, 3343], "discovered": 1}]}"""
+        assertEquals(Box(-1597, 16, 3343, -1592, 17, 3462), StructureStore.parse(text)!!.structures.single().box)
     }
 
     @Test

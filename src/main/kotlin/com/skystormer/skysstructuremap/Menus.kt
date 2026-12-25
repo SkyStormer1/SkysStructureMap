@@ -110,7 +110,8 @@ object Menus {
     private fun markDiscovered(marker: Marker) {
         val detection = marker.detection ?: return
         if (!StructureStore.isOpen) return say("Not in a world")
-        val structure = Structure(UUID.randomUUID().toString(), marker.type, marker.dimension, marker.box, System.currentTimeMillis(), detection.variant, pieces = detection.pieces)
+        val structure = Structure(UUID.randomUUID().toString(), marker.type, marker.dimension, marker.box, System.currentTimeMillis(), detection.variant, pieces = detection.pieces,
+            world = Worlds.of(marker.dimension))
         StructureStore.put(structure)
         detection.storedId = structure.id
         Log.info("Marked {} #{} as discovered by hand", marker.type.id, detection.id)
@@ -181,7 +182,7 @@ object Menus {
 
     /** A line in the chat, which stays there: for anything worth reading after the screen closes. */
     fun tell(message: String) {
-        Minecraft.getInstance().player?.sendSystemMessage(Component.literal(message).withStyle { it.withColor(0xAAAAAA) })
+        Minecraft.getInstance()?.player?.sendSystemMessage(Component.literal(message).withStyle { it.withColor(0xAAAAAA) })
     }
 
     fun option(name: String, index: Int, target: IRightClickableElement, action: (Screen) -> Unit) =

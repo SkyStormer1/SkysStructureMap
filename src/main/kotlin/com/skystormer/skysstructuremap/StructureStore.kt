@@ -7,11 +7,14 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
+import net.minecraft.server.MinecraftServer
+import net.minecraft.world.level.storage.LevelResource
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import kotlin.io.path.name
 
 /** A structure you have discovered (or been sent), saved. */
 data class Structure(
@@ -40,6 +43,8 @@ data class Structure(
     val centre: Box? = null,
     /** The chunk it starts in, x to z, when what was seen tells ([Placement]). */
     val start: Pair<Int, Int>? = null,
+    /** Which of the server's worlds it is in, for one with several behind its address ([Worlds]); null for the main one. */
+    val world: String? = null,
 ) {
     val name: String get() = type.displayName
 
@@ -66,6 +71,8 @@ object StructureStore {
 
     private val GSON = GsonBuilder().setPrettyPrinting().create()
 
+    /** Set last of all when a world is opened: who sees it sees that world's lists. */
+    @Volatile
     private var file: Path? = null
 
     var worldName: String? = null
@@ -97,7 +104,9 @@ object StructureStore {
      * Set when the file was there but could not be read at all: it is copied to `backups/` and
      * never written over this session, so a damaged file loses nothing more.
      */
-    private var locked = false
+    @Volatile
+    var locked = false
+        private set
 
     val isOpen: Boolean get() = file != null
 
@@ -125,13 +134,18 @@ object StructureStore {
             return close()
         }
         val (name, key) = world
-        val path = FabricLoader.getInstance().configDir.resolve("skysstructuremap").resolve("$key.json")
+        val folder = FabricLoader.getInstance().configDir.resolve("skysstructuremap")
+        takeOverOldName(minecraft, folder, key)
+        val path = folder.resolve("$key.json")
         // Read and checked for duplicates off the game's thread: 70 to 120 ms for 25,000 structures.
         val run = ++opened
         loading = true
         val reading = Saves.read { read(path)?.let { it to joinDuplicates(it.structures) } }
         Thread({
-            val read = try { reading.get() } catch (e: Exception) { null }
+            val read = try { reading.get() } catch (e: Exception) {
+                Log.error("Could not take in $path", e)
+                null
+            }
             minecraft.execute {
                 if (run != opened) return@execute
                 loading = false
@@ -140,16 +154,27 @@ object StructureStore {
         }, "Sky's Structure Map open").apply { isDaemon = true }.start()
     }
 
+    /** Opens the structures file at [path] for the world called [name], here and now: outside the game, for a test. */
+    fun openAt(path: Path, name: String) {
+        val loaded = read(path)
+        openWith(path, name, loaded, loaded?.let { joinDuplicates(it.structures) })
+    }
+
     /** Takes in the file at [path], as [loaded] (null: it could not be read), its structures with duplicates [joined]. */
     private fun openWith(path: Path, name: String, loaded: Contents?, joined: Pair<List<Structure>, Int>?) {
         worldName = name
-        file = path
         if (loaded == null) {
+            // Before anything can save: what is held now is nothing, and must never be written over it.
+            locked = true
             all = emptyList()
             deleted = emptyList()
             unread = Contents()
-            val copy = try { backup("unreadable") } catch (e: Exception) { null }
-            locked = true
+            Worlds.open(emptyMap())
+            file = path
+            val copy = try { backup("unreadable", saved = false) } catch (e: Exception) {
+                Log.error("Could not copy $path", e)
+                null
+            }
             Menus.tell("Sky's Structure Map could not read your saved structures for $name" +
                 (copy?.let { " (copied to backups/${it.fileName})" } ?: "") +
                 ". Nothing will be saved for this world until the file is fixed; see the log.")
@@ -158,6 +183,8 @@ object StructureStore {
         all = loaded.structures
         deleted = loaded.deleted
         unread = Contents(unreadStructures = loaded.unreadStructures, unreadDeleted = loaded.unreadDeleted)
+        Worlds.open(loaded.mains)
+        file = path
         mergeDuplicates(joined ?: joinDuplicates(all))
         // Mineshafts saved in pieces before they could be joined, joined now, the file kept as it was first.
         if (joinedMineshafts(all, null, null).second.isNotEmpty()) {
@@ -201,16 +228,49 @@ object StructureStore {
         return ids
     }
 
-    /** [all] by dimension, remade when [all] is replaced: asked every frame and every tick, too often to filter each time. */
-    private class ByDimension(val from: List<Structure>, val lists: Map<String, List<Structure>>)
+    /** [all] by dimension and world, remade when [all] is replaced: asked every frame and every tick, too often to filter each time. */
+    private class ByDimension(val from: List<Structure>, val lists: Map<Place, List<Structure>>)
+
+    /** A dimension of one of the server's worlds. */
+    private data class Place(val dimension: String, val world: String?)
+
+    private val Structure.place get() = Place(dimension, world)
 
     @Volatile private var byDimension = ByDimension(emptyList(), emptyMap())
 
-    fun inDimension(dimension: String): List<Structure> {
+    /** Those in [dimension] of [world]: of the one you are in, unless told. */
+    fun inDimension(dimension: String, world: String? = Worlds.of(dimension)): List<Structure> {
         val now = all
-        val known = byDimension.takeIf { it.from === now } ?: ByDimension(now, now.groupBy { it.dimension }).also { byDimension = it }
-        return known.lists[dimension].orEmpty()
+        val known = byDimension.takeIf { it.from === now } ?: ByDimension(now, now.groupBy { it.place }).also { byDimension = it }
+        return known.lists[Place(dimension, world)].orEmpty()
     }
+
+    private class Here(val from: List<Structure>, val worlds: Map<String, String>, val list: List<Structure>)
+
+    @Volatile private var here = Here(emptyList(), emptyMap(), emptyList())
+
+    /** [all] without those of the server's other worlds: the same list while nothing changed. */
+    val inThisWorld: List<Structure>
+        get() {
+            val now = all
+            val worlds = Worlds.ids
+            here.takeIf { it.from === now && it.worlds === worlds }?.let { return it.list }
+            val list = if (now.all { it.world == worlds[it.dimension] }) now else now.filter { it.world == worlds[it.dimension] }
+            here = Here(now, worlds, list)
+            return list
+        }
+
+    @Volatile private var main = Here(emptyList(), emptyMap(), emptyList())
+
+    /** [all] of the server's main world only, wherever you are: the same list while nothing changed. */
+    val inMainWorld: List<Structure>
+        get() {
+            val now = all
+            main.takeIf { it.from === now }?.let { return it.list }
+            val list = if (now.all { it.world == null }) now else now.filter { it.world == null }
+            main = Here(now, emptyMap(), list)
+            return list
+        }
 
     /**
      * Adds [structure], or replaces the one with its id. Saved within a few seconds. The lists are
@@ -231,12 +291,12 @@ object StructureStore {
         }
         idsFrom = next
         val known = byDimension
-        if (known.from === now && (old == null || old.dimension == structure.dimension)) {
-            val list = known.lists[structure.dimension].orEmpty()
+        if (known.from === now && (old == null || old.place == structure.place)) {
+            val list = known.lists[structure.place].orEmpty()
             val at = if (old == null) -1 else list.indexOfFirst { it === old }
             val changed = ArrayList<Structure>(list.size + 1).apply { addAll(list) }
             if (at < 0) changed.add(structure) else changed[at] = structure
-            byDimension = ByDimension(next, known.lists + (structure.dimension to changed))
+            byDimension = ByDimension(next, known.lists + (structure.place to changed))
         }
         all = next
         dirty = true
@@ -279,6 +339,11 @@ object StructureStore {
         return back
     }
 
+    /** A dimension's main world is known now, to be saved with the rest. */
+    fun worldsChanged() {
+        dirty = true
+    }
+
     /** Called every few seconds: writes the file if anything changed. */
     fun saveIfChanged() {
         if (dirty) saveNow()
@@ -292,7 +357,7 @@ object StructureStore {
         dirty = false
         val path = file ?: return
         if (locked) return
-        val contents = Contents(all, deleted, unread.unreadStructures, unread.unreadDeleted)
+        val contents = Contents(all, deleted, unread.unreadStructures, unread.unreadDeleted, Worlds.mains.orEmpty())
         Saves.later(path.toString()) { SafeFiles.writeString(path, write(contents)) }
     }
 
@@ -302,12 +367,15 @@ object StructureStore {
         val deleted: List<Structure> = emptyList(),
         val unreadStructures: List<JsonElement> = emptyList(),
         val unreadDeleted: List<JsonElement> = emptyList(),
+        /** Which of the server's worlds is the main one, by dimension ([Worlds.mains]). */
+        val mains: Map<String, String> = emptyMap(),
     )
 
     /** A structures file's text, with the entries that could not be read put back unchanged. */
     fun write(contents: Contents): String {
         val json = JsonObject()
         json.addProperty("version", 1)
+        if (contents.mains.isNotEmpty()) json.add("main_worlds", JsonObject().also { o -> contents.mains.toSortedMap().forEach(o::addProperty) })
         json.add("structures", JsonArray().also { a ->
             contents.structures.forEach { a.add(toJson(it)) }
             contents.unreadStructures.forEach(a::add)
@@ -347,7 +415,9 @@ object StructureStore {
         }
         val structures = list("structures") ?: return null
         val deleted = list("deleted") ?: return null
-        return Contents(structures.first, deleted.first, structures.second, deleted.second)
+        val mains = json.get("main_worlds")?.takeIf { it.isJsonObject }?.asJsonObject?.entrySet().orEmpty()
+            .filter { it.value.isJsonPrimitive }.associate { it.key to it.value.asString }
+        return Contents(structures.first, deleted.first, structures.second, deleted.second, mains)
     }
 
     /**
@@ -365,7 +435,7 @@ object StructureStore {
         if (!Files.exists(path)) error("Could not save $path")
         val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss"))
         val name = path.fileName.toString().removeSuffix(".json")
-        val target = path.resolveSibling("backups").resolve("${name}_${stamp}_${safe(label)}.json")
+        val target = path.resolveSibling("backups").resolve("${name}_${stamp}_${WorldFiles.safe(label)}.json")
         Files.createDirectories(target.parent)
         Files.copy(path, target, StandardCopyOption.REPLACE_EXISTING)
         Log.info("Backed up {} structure(s) to {}", all.size, target)
@@ -376,14 +446,25 @@ object StructureStore {
     fun worldOf(minecraft: Minecraft): Pair<String, String>? {
         minecraft.currentServer?.ip?.let { address ->
             val name = address.trim().lowercase()
-            return name to safe(name)
+            return name to WorldFiles.ofServer(name)
         }
         val server = minecraft.singleplayerServer ?: return null
-        val folder = server.worldData.levelName
-        return folder to "singleplayer-${safe(folder)}"
+        return server.worldData.levelName to WorldFiles.ofSave(saveFolder(server).name)
     }
 
-    private fun safe(text: String): String = text.replace(Regex("[^A-Za-z0-9._-]"), "_").ifEmpty { "_" }
+    private fun saveFolder(server: MinecraftServer): Path = server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize()
+
+    /** Single player's files were named after the world's name in the list, which two can share: see [WorldFiles.takeOver]. */
+    private fun takeOverOldName(minecraft: Minecraft, folder: Path, key: String) {
+        val server = minecraft.singleplayerServer ?: return
+        if (minecraft.currentServer != null) return
+        try {
+            val saves = Files.list(saveFolder(server).parent).use { all -> all.filter(Files::isDirectory).map { it.name }.toList() }
+            WorldFiles.takeOver(folder, key, WorldFiles.ofSaveBefore(server.worldData.levelName), saves)
+        } catch (e: Exception) {
+            Log.error("Could not take over this world's structures from the file named after it", e)
+        }
+    }
 
     /**
      * Joins structures saved twice: before sightings were matched by the distance two can be
@@ -488,7 +569,7 @@ object StructureStore {
                 var joined: Box? = null
                 for (h in around) {
                     val other = list[h] ?: continue
-                    if (h == g || other.dimension != guest.dimension) continue
+                    if (h == g || other.place != guest.place) continue
                     if (hasRoom(other)) {
                         val reach = MineshaftPieces.reachOf(other.centre!!)
                         val share = shared(b, reach).toDouble() / volume(b)
@@ -560,9 +641,10 @@ object StructureStore {
      */
     fun startTaken(type: StructureType, dimension: String, start: Pair<Int, Int>): Structure? {
         val square = Placement.square(type, start.first, start.second) ?: return null
+        val world = Worlds.of(dimension)
         // One saved before starts were kept has its start worked out from its box, where it can be.
         return all.firstOrNull { s ->
-            if (s.type != type || s.dimension != dimension) return@firstOrNull false
+            if (s.type != type || s.dimension != dimension || s.world != world) return@firstOrNull false
             val its = s.start ?: Placement.startFromBox(s.type, s.box) ?: return@firstOrNull false
             its != start && Placement.square(s.type, its.first, its.second) == square
         }
@@ -571,11 +653,11 @@ object StructureStore {
     /** Whether [type] at [box] in [dimension] is one you deleted. */
     /** Whether two saved structures are one saved twice: the same kind with boxes that are one ([Specs.sameStructure]), and not certainly two. */
     fun sameSaved(a: Structure, b: Structure): Boolean =
-        a.type == b.type && a.dimension == b.dimension && Specs.sameStructure(a.type, a.box, b.box) &&
+        a.type == b.type && a.dimension == b.dimension && a.world == b.world && Specs.sameStructure(a.type, a.box, b.box) &&
             !twoFortresses(a, b) && !twoCentres(a.centre, b.centre) && !twoMineshafts(a, b)
 
-    fun isDeleted(type: StructureType, dimension: String, box: Box): Boolean =
-        deleted.any { it.type == type && it.dimension == dimension && Specs.sameStructure(type, it.box, box) }
+    fun isDeleted(type: StructureType, dimension: String, box: Box, world: String? = Worlds.of(dimension)): Boolean =
+        deleted.any { it.type == type && it.dimension == dimension && it.world == world && Specs.sameStructure(type, it.box, box) }
 
     /**
      * Forgets the structures deleted within [reach] of a spot, so they can be found again. Answers
@@ -583,7 +665,8 @@ object StructureStore {
      * found where one was deleted is thrown away without a word.
      */
     fun forgetDeletedNear(dimension: String, x: Int, z: Int, reach: Double): Int {
-        val near = deleted.filter { it.dimension == dimension && it.box.horizontalDistance(x.toDouble(), z.toDouble()) <= reach }
+        val world = Worlds.of(dimension)
+        val near = deleted.filter { it.dimension == dimension && it.world == world && it.box.horizontalDistance(x.toDouble(), z.toDouble()) <= reach }
         deleted = deleted - near.toSet()
         if (near.isNotEmpty()) saveNow()
         return near.size
@@ -591,7 +674,8 @@ object StructureStore {
 
     /** Takes [type] at [box] off the deleted list, when you add it back yourself (from a share). */
     fun undelete(type: StructureType, dimension: String, box: Box) {
-        deleted = deleted.filterNot { it.type == type && it.dimension == dimension && Specs.sameStructure(type, it.box, box) }
+        val world = Worlds.of(dimension)
+        deleted = deleted.filterNot { it.type == type && it.dimension == dimension && it.world == world && Specs.sameStructure(type, it.box, box) }
     }
 
     /** The file at [path] ([parse]); empty when there is none yet, null when it cannot be read. */
@@ -612,6 +696,7 @@ object StructureStore {
         val b = structure.box
         add("box", JsonArray().also { a -> listOf(b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ).forEach(a::add) })
         addProperty("discovered", structure.discovered)
+        structure.world?.let { addProperty("world", it) }
         structure.variant?.let { addProperty("variant", it) }
         if (structure.outlined) addProperty("outlined", true)
         if (structure.completed) addProperty("completed", true)
@@ -635,7 +720,8 @@ object StructureStore {
             id = json.get("id").asString,
             type = StructureType.byId(json.get("type").asString) ?: error("unknown type ${json.get("type")}"),
             dimension = json.get("dimension").asString,
-            box = Box(box[0], box[1], box[2], box[3], box[4], box[5]),
+            box = Box.between(box[0], box[1], box[2], box[3], box[4], box[5]).also { require(it.isPossible()) { "no structure has the box $it" } },
+            world = json.get("world")?.asString,
             discovered = json.get("discovered")?.asLong ?: 0L,
             variant = json.get("variant")?.asString,
             outlined = json.get("outlined")?.asBoolean ?: false,
