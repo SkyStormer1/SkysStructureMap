@@ -146,6 +146,38 @@ class WorldsTest {
         assertFalse(Worlds.settled)
     }
 
+    @Test
+    fun anAddOnSharesTheWorldYouAreInAndNoOther(@TempDir folder: Path) {
+        val api = com.skystormer.skysstructuremap.api.StructureMapApi
+        assertNull(api.placeKey, "in no world")
+        val file = folder.resolve("net.json")
+        Files.writeString(file, StructureStore.write(StructureStore.Contents(listOf(hut("main", null), hut("lobby", "mw3,1,-2")), mains = mapOf(OVERWORLD to main))))
+        Worlds.leave()
+        StructureStore.openAt(file, "net")
+        try {
+            assertNull(api.placeKey, "not known yet which world")
+            settle(OVERWORLD to main)
+            val first = api.placeKey!!
+            assertEquals("net", first, "the main world's is the key as it was")
+            assertEquals(listOf("main"), api.structures(first)!!.map { it.id })
+            assertSame(api.structures(first), api.structures(first))
+            settle(OVERWORLD to "mw3,1,-2")
+            val second = api.placeKey!!
+            assertNotEquals(first, second)
+            assertEquals(listOf("lobby"), api.structures(second)!!.map { it.id })
+            assertNull(api.structures(first), "no longer there, which is not the same as empty")
+            val given = api.structure("lobby")!!
+            val friend = com.skystormer.skysstructuremap.api.ApiStructure("friend", "witch_hut", OVERWORLD, com.skystormer.skysstructuremap.api.ApiBox(900, 60, 900, 907, 66, 909), 5L)
+            assertFalse(api.put(first, friend), "nothing goes into a world you left")
+            assertTrue(api.put(second, friend))
+            assertEquals("mw3,1,-2", StructureStore.byId("friend")!!.world)
+            assertFalse(api.put(second, com.skystormer.skysstructuremap.api.ApiStructure("n", "fortress", NETHER, given.box, 5L)), "its Nether's world is not known here")
+        } finally {
+            StructureStore.close()
+        }
+        assertNull(api.structures("net"))
+    }
+
     // File names
 
     @Test

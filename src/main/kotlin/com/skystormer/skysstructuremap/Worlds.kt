@@ -44,6 +44,11 @@ object Worlds {
     /** The map mod's id for each dimension, main or not. */
     private var read: Map<String, String> = emptyMap()
 
+    /** The dimension you are in, once its world is known ([settled]). */
+    @Volatile
+    var here: String? = null
+        private set
+
     private var level: ClientLevel? = null
     private var waited = 0
 
@@ -72,6 +77,7 @@ object Worlds {
         }
         // A world on this computer has a file of its own.
         if (minecraft.hasSingleplayerServer()) {
+            here = dimensionId(now)
             settled = true
             return false
         }
@@ -94,6 +100,7 @@ object Worlds {
             val next = others(read, mains.orEmpty())
             if (next != ids) ids = next
         }
+        this.here = here
         if (!settled) settled = reading?.settled == true || waitedEnough(reading)
         return wasSettled && of(here) != before
     }
@@ -114,6 +121,7 @@ object Worlds {
         ids = emptyMap()
         read = emptyMap()
         mains = null
+        here = null
         settled = false
         level = null
         waited = 0

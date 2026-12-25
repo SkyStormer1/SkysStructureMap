@@ -28,9 +28,9 @@ import java.nio.file.Path
  */
 object StructureMapApi {
 
-    /** This API's version: 1. Read it, never copy it into your mod as a constant. */
+    /** This API's version: 2, which added [placeKey] and what takes one. Read it, never copy it into your mod as a constant. */
     @JvmStatic
-    val version: Int get() = 1
+    val version: Int get() = 2
 
     // The world
 
@@ -46,6 +46,28 @@ object StructureMapApi {
     /** The folder this mod keeps each world's files in, for an add-on to keep its own beside them; null outside a world. */
     @JvmStatic
     val worldFolder: Path? get() = StructureStore.folder
+
+    /**
+     * The very world you are in: [worldKey], with a mark added in any but the server's main one, as several can
+     * stand behind one address. Null until it is known which that is. In the main world it covers every dimension;
+     * in another only the one you are in, as each dimension's world is told by itself. Pass it to the calls that take
+     * one: they do nothing once you are somewhere else, so one world's structures never go in with another's. Any
+     * thread. Since version 2.
+     */
+    @JvmStatic
+    val placeKey: String?
+        get() {
+            val key = worldKey ?: return null
+            val here = Worlds.here?.takeIf { Worlds.settled } ?: return null
+            return Worlds.of(here)?.let { "$key~%08x".format(it.hashCode()) } ?: key
+        }
+
+    /** Of [place] ([placeKey]): the dimension it is of and its world, or null when you are not there (any more). */
+    private fun placeOf(place: String): Pair<String, String?>? {
+        val here = Worlds.here ?: return null
+        val world = Worlds.of(here)
+        return (here to world).takeIf { placeKey == place }
+    }
 
     // Settings
 
@@ -91,6 +113,28 @@ object StructureMapApi {
     @JvmStatic
     fun structuresIn(dimension: String): List<ApiStructure> = StructureStore.inDimension(dimension, world = null).map(::toApi)
 
+    /**
+     * Every structure found in [place] ([placeKey]), or null when you are not there (any more): never an empty list for
+     * one that only could not be told. The same list while nothing changed. Any thread. Since version 2.
+     */
+    @JvmStatic
+    fun structures(place: String): List<ApiStructure>? {
+        val (here, world) = placeOf(place) ?: return null
+        val from = if (world == null) StructureStore.inMainWorld else StructureStore.inDimension(here, world)
+        val list = converted?.takeIf { it.first === from }?.second ?: from.map(::toApi).also { converted = from to it }
+        // Left meanwhile: the list may be the emptied one.
+        return list.takeIf { placeKey == place }
+    }
+
+    @Volatile private var converted: Pair<List<Structure>, List<ApiStructure>>? = null
+
+    /** The structures found in [dimension] of [place]; none when you are not there (any more). Since version 2. */
+    @JvmStatic
+    fun structuresIn(place: String, dimension: String): List<ApiStructure> {
+        val (here, world) = placeOf(place) ?: return emptyList()
+        return if (world != null && dimension != here) emptyList() else StructureStore.inDimension(dimension, world).map(::toApi)
+    }
+
     /** The structure with [id], or null. */
     @JvmStatic
     fun structure(id: String): ApiStructure? = StructureStore.byId(id)?.let(::toApi)
@@ -101,14 +145,25 @@ object StructureMapApi {
      * structure could have, or outside a world. One the player deleted is put back: ask [isDeleted] first to leave those alone.
      */
     @JvmStatic
-    fun put(structure: ApiStructure): Boolean {
+    fun put(structure: ApiStructure): Boolean = put(structure, world = null)
+
+    /** [put] in [place] ([placeKey]): also false when you are not there (any more), or for a dimension it does not cover. Since version 2. */
+    @JvmStatic
+    fun put(place: String, structure: ApiStructure): Boolean {
+        val (here, world) = placeOf(place) ?: return false
+        if (world != null && structure.dimension != here) return false
+        return put(structure, world)
+    }
+
+    private fun put(structure: ApiStructure, world: String?): Boolean {
         if (!StructureStore.isOpen) return false
-        val s = fromApi(structure) ?: return false
-        if (!s.box.isPossible()) return false
+        val given = fromApi(structure) ?: return false
+        if (!given.box.isPossible()) return false
+        val old = StructureStore.byId(given.id)
         // What this API does not pass on stays as it was: its world, and the player's own switch for its outline.
-        val old = StructureStore.byId(s.id)
-        StructureStore.put(if (old == null) s else s.copy(world = old.world, outlined = old.outlined))
-        if (old?.world != Worlds.of(s.dimension)) return true
+        val s = if (old == null) given.copy(world = world) else given.copy(world = old.world, outlined = old.outlined)
+        StructureStore.put(s)
+        if (s.world != Worlds.of(s.dimension)) return true
         // It may already be in view but not visited: it is the saved one now, as a paste does.
         Tracker.detections.filter { it.storedId == null && it.type == s.type && it.dimension == s.dimension && it.box?.overlaps(s.box) == true }
             .forEach { it.storedId = s.id }
@@ -129,6 +184,14 @@ object StructureMapApi {
     @JvmStatic
     fun isDeleted(kind: String, dimension: String, box: ApiBox): Boolean =
         StructureType.byId(kind)?.let { StructureStore.isDeleted(it, dimension, box.toBox(), world = null) } ?: false
+
+    /** [isDeleted] in [place] ([placeKey]). Since version 2. */
+    @JvmStatic
+    fun isDeleted(place: String, kind: String, dimension: String, box: ApiBox): Boolean {
+        val (here, world) = placeOf(place) ?: return false
+        if (world != null && dimension != here) return false
+        return StructureType.byId(kind)?.let { StructureStore.isDeleted(it, dimension, box.toBox(), world) } ?: false
+    }
 
     /**
      * Whether [a] and [b] are one structure, as this mod tells: the same kind and dimension, boxes

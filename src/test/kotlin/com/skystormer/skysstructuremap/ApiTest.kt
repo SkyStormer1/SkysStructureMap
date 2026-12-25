@@ -57,6 +57,15 @@ class ApiTest {
         "ApiKind.getId()", "ApiKind.getName()", "ApiKind.getPlural()", "ApiKind.getDimension()",
     )
 
+    /** What version 2 added. */
+    private val version2 = listOf(
+        "StructureMapApi.getPlaceKey()",
+        "StructureMapApi.structures(String)",
+        "StructureMapApi.structuresIn(String,String)",
+        "StructureMapApi.put(String,ApiStructure)",
+        "StructureMapApi.isDeleted(String,String,String,ApiBox)",
+    )
+
     @Test
     fun nothingAddOnsCallIsTakenAway() {
         val classes = listOf(StructureMapApi::class.java, StructureMapApi.Hider::class.java, ApiStructure::class.java,
@@ -65,13 +74,13 @@ class ApiTest {
             c.methods.filter { java.lang.reflect.Modifier.isPublic(it.modifiers) }
                 .map { m -> "${c.simpleName}.${m.name}(${m.parameterTypes.joinToString(",") { it.simpleName }})" }
         }.toSet()
-        assertEquals(emptyList<String>(), version1.filter { it !in there })
+        assertEquals(emptyList<String>(), (version1 + version2).filter { it !in there })
         // And called as Java would, without the Kotlin object's INSTANCE: static.
         assertTrue(java.lang.reflect.Modifier.isStatic(StructureMapApi::class.java.getMethod("structures").modifiers))
         // The constructor add-ons make structures with.
         ApiStructure::class.java.getConstructor(String::class.java, String::class.java, String::class.java, ApiBox::class.java,
             Long::class.javaPrimitiveType, String::class.java, Boolean::class.javaPrimitiveType, List::class.java, ApiBox::class.java, Pair::class.java)
-        assertEquals(1, StructureMapApi.version)
+        assertEquals(2, StructureMapApi.version)
     }
 
     @Test
