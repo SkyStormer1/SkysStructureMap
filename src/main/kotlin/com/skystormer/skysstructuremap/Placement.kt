@@ -67,6 +67,14 @@ object Placement {
         return Triple(spread.set, Math.floorDiv(chunkX, spread.spacing), Math.floorDiv(chunkZ, spread.spacing))
     }
 
+    /** Whether [type]'s start chunk is told from its box alone ([startFromBox]). */
+    fun startsFromBox(type: StructureType): Boolean = type in FROM_BOX
+
+    private val FROM_BOX = setOf(
+        StructureType.DESERT_TEMPLE, StructureType.JUNGLE_TEMPLE, StructureType.WITCH_HUT,
+        StructureType.OUTPOST, StructureType.MONUMENT, StructureType.BURIED_TREASURE,
+    )
+
     /**
      * For the kinds whose box is laid out from their start chunk: that chunk. A desert pyramid,
      * jungle temple and witch hut stand from its corner; an outpost's chunk corner is 31 in from

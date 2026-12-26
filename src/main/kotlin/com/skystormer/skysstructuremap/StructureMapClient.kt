@@ -13,6 +13,7 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallba
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
@@ -42,6 +43,8 @@ object StructureMapClient : ClientModInitializer {
             BobbyCoverage.chunkLoaded(dimensionId(level), chunk.pos.x, chunk.pos.z)
         }
         addLegendToTheMap()
+        // Once every mod has added its blocks, and before you can join a world.
+        ClientLifecycleEvents.CLIENT_STARTED.register { Tracker.warmUp() }
         ClientTickEvents.END_CLIENT_TICK.register { client -> tick(client) }
     }
 

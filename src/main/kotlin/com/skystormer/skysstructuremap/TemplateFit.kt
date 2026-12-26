@@ -234,9 +234,12 @@ open class TemplateFit(
         }
     }
 
-    /** Why the last [fit] came out as it did, for the log. */
-    var lastReport = ""
-        private set
+    /** Why the last [fit] on this thread came out as it did, for the log: a scan of Bobby's cache fits at the same time. */
+    var lastReport: String
+        get() = report.get()
+        private set(value) = report.set(value)
+
+    private val report = ThreadLocal.withInitial { "" }
 
     /**
      * The best-matching placement of one of the designs for [detection]'s blocks, or null for
@@ -429,7 +432,11 @@ open class TemplateFit(
         return best
     }
 
-    private var lastCheck = ""
+    private var lastCheck: String
+        get() = checkReport.get()
+        set(value) = checkReport.set(value)
+
+    private val checkReport = ThreadLocal.withInitial { "" }
 
     private fun check(template: Template, rotation: Rotation, origin: Long, level: BlockSource, minMatch: Double = MIN_MATCH): Match? {
         val ox = BlockPos.getX(origin)

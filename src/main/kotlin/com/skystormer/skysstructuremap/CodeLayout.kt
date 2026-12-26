@@ -35,6 +35,9 @@ class CodeLayout(
         }
     }
 
+    /** How far from what was seen of one [fit] may read. */
+    val reach: Int get() = maxOf(width, depth, layout.height)
+
     private val layout: Layout by lazy {
         val stream = CodeLayout::class.java.getResourceAsStream("/assets/skysstructuremap/$resource")
             ?: return@lazy Layout(IntArray(0), BooleanArray(0), 0).also { Log.warn("{} is missing from the jar", resource) }

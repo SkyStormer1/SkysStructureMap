@@ -35,6 +35,13 @@ object MineshaftPieces {
     private const val REACH_DOWN = 32
     private const val REACH_UP = 24
 
+    /**
+     * How far from a mineshaft's fences anything here reads: sideways to the start room of a chunk
+     * beside theirs and the corridors that leave it, up and down to the floor and dome of one.
+     */
+    const val READS = 48
+    const val READS_UP = 16
+
     private val FENCES: Set<Block> = setOf(Blocks.OAK_FENCE, Blocks.DARK_OAK_FENCE)
     private val PLANKS: Set<Block> = setOf(Blocks.OAK_PLANKS, Blocks.DARK_OAK_PLANKS)
 

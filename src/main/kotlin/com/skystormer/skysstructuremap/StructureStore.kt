@@ -641,10 +641,9 @@ object StructureStore {
      */
     fun startTaken(type: StructureType, dimension: String, start: Pair<Int, Int>): Structure? {
         val square = Placement.square(type, start.first, start.second) ?: return null
-        val world = Worlds.of(dimension)
         // One saved before starts were kept has its start worked out from its box, where it can be.
-        return all.firstOrNull { s ->
-            if (s.type != type || s.dimension != dimension || s.world != world) return@firstOrNull false
+        return inDimension(dimension).firstOrNull { s ->
+            if (s.type != type) return@firstOrNull false
             val its = s.start ?: Placement.startFromBox(s.type, s.box) ?: return@firstOrNull false
             its != start && Placement.square(s.type, its.first, its.second) == square
         }
