@@ -89,7 +89,8 @@ class Groups(private var nextId: Int = 1) {
         for ((type, some) in let.groupBy { it.type }) byType[type]?.remove(some.toSet())
         for (detection in let) {
             byId.remove(detection.id)
-            detection.apart.forEach { it.apart.remove(detection) }
+            // A copy: one split off is apart from itself too.
+            detection.apart.toList().forEach { it.apart.remove(detection) }
         }
         listed = null
         return let

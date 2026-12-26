@@ -102,7 +102,6 @@ object Tracker {
                 if (detection.box != null && detection.storedId == null && detection.touches(hitbox)) discover(detection)
             }
         }
-        if (ticks % 100 == 0L) StructureStore.saveIfChanged()
     }
 
     /**
@@ -796,7 +795,7 @@ object Tracker {
      */
     private fun isWholeOf(detection: Detection, stored: Structure): Boolean =
         detection.type == StructureType.SHIPWRECK && isHalf(stored.variant) && detection.variant != null && !isHalf(detection.variant) &&
-            stored.start != null && stored.start == detection.start && detection.share >= WHOLE_SHARE
+            detection.start != null && (stored.start ?: detection.start) == detection.start && detection.share >= WHOLE_SHARE
 
     /** How much of a whole wreck must be there to take the place of a half one saved ([isWholeOf]). */
     private const val WHOLE_SHARE = 0.7

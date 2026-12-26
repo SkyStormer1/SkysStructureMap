@@ -20,7 +20,7 @@ object BobbyScan {
     private var running: Job? = null
 
     /** The scan still being saved and told of, though it may have been stopped; null once you have left. Main thread. */
-    private var ending: Job? = null
+    private val ending = ArrayList<Job>()
 
     val isRunning: Boolean get() = running != null
 
@@ -61,7 +61,7 @@ object BobbyScan {
             "You can keep playing; /${StructureShare.COMMAND} bobby stop stops it.")
         val job = Job(found, reader, StructureStore.worldName)
         running = job
-        ending = job
+        ending += job
         Thread({ job.run() }, "Sky's Structure Map Bobby scan").apply {
             isDaemon = true
             priority = Thread.MIN_PRIORITY
@@ -72,7 +72,7 @@ object BobbyScan {
     /** Stops a scan; what it had already saved stays. */
     fun stop(quietly: Boolean = false) {
         val job = running
-        if (quietly) ending = null
+        if (quietly) ending.clear()
         if (job == null) {
             if (!quietly) Menus.tell("Not scanning Bobby's cache")
             return
@@ -176,7 +176,7 @@ object BobbyScan {
 
         private fun finish(seconds: Long) {
             if (running === this) running = null
-            if (ending === this) ending = null
+            ending -= this
             val total = new.values.sum()
             val kinds = new.entries.joinToString(", ") { (type, n) -> "$n ${if (n == 1) type.displayName else type.plural}" }
             Menus.tell(
@@ -318,7 +318,7 @@ object BobbyScan {
 
     /** Each tick. Main thread. */
     fun tick() {
-        ending?.tick()
+        ending.toList().forEach { it.tick() }
     }
 
     /** How long a tick may spend saving what was found. */

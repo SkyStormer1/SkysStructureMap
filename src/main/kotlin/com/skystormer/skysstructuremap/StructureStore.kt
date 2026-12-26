@@ -773,9 +773,12 @@ object StructureStore {
      * and no longer than [wanted]: you may have left.
      */
     fun readPatiently(path: Path, tries: Int = 40, wait: Long = 500L, wanted: () -> Boolean = { true }): Contents? {
+        // Seen there once, it is not a world without one when it is gone for a moment: it is being replaced, say.
+        var there = false
         for (i in 1 until tries) {
             try {
-                return if (Files.exists(path)) parse(Files.readString(path)) else Contents()
+                if (Files.exists(path)) there = true else if (!there) return Contents()
+                return parse(Files.readString(path))
             } catch (e: java.nio.charset.CharacterCodingException) {
                 break
             } catch (e: java.io.IOException) {
@@ -784,7 +787,7 @@ object StructureStore {
                 Thread.sleep(wait)
             }
         }
-        return read(path)
+        return if (there && !Files.exists(path)) null else read(path)
     }
 
     /** The file at [path] ([parse]); empty when there is none yet, null when it cannot be read. */

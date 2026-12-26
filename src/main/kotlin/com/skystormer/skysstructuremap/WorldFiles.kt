@@ -37,10 +37,10 @@ object WorldFiles {
             Log.info("{} stays with the world whose folder has that name; this one starts its own, {}.json", old, key)
             return
         }
-        // Everything kept beside it goes along, unless it could be a world's whose key only starts the same.
-        val alone = others.none { it.startsWith("$before.") }
+        // Everything kept beside it goes along, but what could be a world's whose key only starts the same.
+        val longer = others.filter { it.startsWith("$before.") }
         val files = Files.list(folder).use { all ->
-            all.filter { Files.isRegularFile(it) && (it == old || alone && it.name.startsWith("$before.")) }.toList()
+            all.filter { Files.isRegularFile(it) && (it == old || it.name.startsWith("$before.") && longer.none { other -> it.name.startsWith("$other.") }) }.toList()
         }
         // The structures last: until they are there, this is tried again.
         for (file in files.sortedBy { it == old }) Files.move(file, folder.resolve(key + file.name.removePrefix(before)))

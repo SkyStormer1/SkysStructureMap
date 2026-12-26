@@ -84,7 +84,8 @@ class StoreTest {
         Files.createDirectory(file)
         val letGo = Thread { Thread.sleep(150); Files.delete(file); Files.writeString(file, StructureStore.write(StructureStore.Contents(listOf(hut)))) }
         letGo.start()
-        assertEquals(listOf(hut), StructureStore.readPatiently(file, tries = 100, wait = 20)!!.structures.ifEmpty { letGo.join(); StructureStore.readPatiently(file)!!.structures })
+        assertEquals(listOf(hut), StructureStore.readPatiently(file, tries = 100, wait = 20)!!.structures)
+        letGo.join()
         Files.delete(file)
         Files.createDirectory(file)
         assertNull(StructureStore.readPatiently(file, tries = 3, wait = 1), "but not for ever")

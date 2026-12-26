@@ -60,8 +60,8 @@ object Config {
         StructureType.DUNGEON, StructureType.MINESHAFT, StructureType.OCEAN_RUIN, StructureType.RUINED_PORTAL,
         StructureType.JUNGLE_TEMPLE, StructureType.DESERT_TEMPLE,
     )
-    var sendOff: Set<StructureType> = DEFAULT_SHARE_OFF
-    var receiveOff: Set<StructureType> = DEFAULT_SHARE_OFF
+    @Volatile var sendOff: Set<StructureType> = DEFAULT_SHARE_OFF
+    @Volatile var receiveOff: Set<StructureType> = DEFAULT_SHARE_OFF
 
     fun isSent(type: StructureType) = type !in sendOff
     fun isReceived(type: StructureType) = type !in receiveOff

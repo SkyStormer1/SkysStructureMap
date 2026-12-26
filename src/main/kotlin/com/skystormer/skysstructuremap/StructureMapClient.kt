@@ -181,6 +181,8 @@ object StructureMapClient : ClientModInitializer {
     private fun tick(client: Minecraft) {
         // Each by itself, its error logged once: one that fails every tick filled the log, or ended the game.
         HookErrors.step("Adding to Xaero's maps") { addToXaero() }
+        // Whether or not it is known which world this is: an add-on's go in before that too.
+        HookErrors.step("Saving the structures") { StructureStore.saveIfChanged() }
         HookErrors.step("Sending shared structures") { StructureShare.tick() }
         SpawnBoxes.tick(client)
         HookErrors.step("Reading Bobby's saved chunks") { BobbyCoverage.tick(client) }
