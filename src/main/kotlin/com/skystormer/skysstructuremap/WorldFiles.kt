@@ -12,11 +12,12 @@ object WorldFiles {
     /**
      * The key of the world on this computer in the save folder [folder]. By its folder and not its
      * name in the list, which two worlds can share. A name with anything no file name here keeps
-     * gets a few digits of its own, or `世界` and `生存` would both be `__`, and `New World` and `New_World` the same.
+     * gets a few digits of its own, or `世界` and `生存` would both be `__`, and `New World` and `New_World` the same. So
+     * does one that ends as what is kept beside another's structures: `Castle.borders`'s would be the borders of `Castle`.
      */
     fun ofSave(folder: String): String {
         val plain = safe(folder)
-        val lost = folder.any { !SAFE.matches(it.toString()) }
+        val lost = folder.any { !SAFE.matches(it.toString()) } || ENDS_BESIDE.containsMatchIn(plain)
         return "singleplayer-$plain" + if (lost) "-%08x".format(folder.hashCode()) else ""
     }
 
@@ -33,7 +34,7 @@ object WorldFiles {
         if (key == before || Files.exists(folder.resolve("$key.json")) || !Files.exists(old)) return
         // By their folders with and without the digits: a world called as another's folder never gets that one's.
         val others = saves.filter { ofSave(it) != key }.flatMap { listOf(ofSave(it), ofSaveBefore(it)) }
-        if (before in others) {
+        if (before in others || ENDS_BESIDE.replace(before, "").let { it != before && it in others }) {
             Log.info("{} stays with the world whose folder has that name; this one starts its own, {}.json", old, key)
             return
         }
@@ -52,7 +53,9 @@ object WorldFiles {
     }
 
     /** How the names of the files kept beside a world's structures go on after its key; `sync` is an add-on's. */
-    private val BESIDE = Regex("""\.((borders|sync)\.)?json""")
+    private const val BESIDE_NAMES = "borders|sync"
+    private val BESIDE = Regex("""\.(($BESIDE_NAMES)\.)?json""")
+    private val ENDS_BESIDE = Regex("""\.($BESIDE_NAMES)$""", RegexOption.IGNORE_CASE)
 
     private val SAFE = Regex("[A-Za-z0-9._-]")
     private val UNSAFE = Regex("[^A-Za-z0-9._-]")

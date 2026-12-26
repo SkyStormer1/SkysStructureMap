@@ -210,6 +210,8 @@ class WorldsTest {
         assertNotEquals(WorldFiles.ofSave("New World"), WorldFiles.ofSave("New_World"))
         assertNotEquals(WorldFiles.ofSave("New World"), WorldFiles.ofSave("New World (1)"))
         assertNotEquals(WorldFiles.ofSave("世界"), WorldFiles.ofSave("生存"))
+        assertNotEquals("singleplayer-Castle.borders", WorldFiles.ofSave("Castle.borders"), "those are Castle's")
+        assertEquals("singleplayer-Test.21", WorldFiles.ofSave("Test.21"))
         assertEquals("play.example.net", WorldFiles.ofServer("play.example.net"))
     }
 
@@ -244,6 +246,11 @@ class WorldsTest {
         // The one in the folder of that name has it.
         WorldFiles.takeOver(folder, WorldFiles.ofSave("New World"), "singleplayer-New_World", listOf("New World", "New World (1)"))
         assertEquals(listOf("${WorldFiles.ofSave("New World")}.json"), files(folder))
+        // Nor what is kept beside one.
+        Files.writeString(folder.resolve("singleplayer-Castle.borders.json"), "Castle's borders")
+        WorldFiles.takeOver(folder, WorldFiles.ofSave("Castle.borders"), "singleplayer-Castle.borders", listOf("Castle", "Castle.borders"))
+        assertEquals("Castle's borders", Files.readString(folder.resolve("singleplayer-Castle.borders.json")))
+        Files.delete(folder.resolve("singleplayer-Castle.borders.json"))
         // Nor is one it has already written over.
         Files.writeString(folder.resolve("singleplayer-Mine.json"), "mine")
         WorldFiles.takeOver(folder, "singleplayer-Mine", "singleplayer-New_World", listOf("Mine"))
