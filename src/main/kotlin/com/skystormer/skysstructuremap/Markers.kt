@@ -115,19 +115,6 @@ object Markers {
 
     private var withNearby: WithNearby? = null
 
-    /**
-     * What of the world map is on screen, in blocks of the dimension it shows, as [Outlines] last
-     * drew it, and when ([mapAreaAt]); null before it has.
-     */
-    @Volatile
-    var mapArea: Pair<String, Area>? = null
-    @Volatile
-    var mapAreaAt = 0L
-
-    /** [mapArea], when it is this frame's (or one of the last few) and of [dimension]. */
-    fun mapAreaOf(dimension: String): Area? =
-        mapArea?.takeIf { it.first == dimension && System.nanoTime() - mapAreaAt < AREA_NANOS }?.second
-
     /** The saved part of [visibleIn], remade only when what is saved or which kinds are shown changes. */
     private class Saved(val dimension: String, val from: List<Structure>, val shown: Set<StructureType>, val hideCompleted: Boolean, val hiding: Int, val markers: List<Marker>)
 
@@ -151,6 +138,8 @@ object Markers {
     class Context {
         var markers: List<Marker> = emptyList()
         var next = 0
+        /** What is on screen this frame, with room for an icon past each edge. */
+        var area: Area? = null
         /** Batches the icons for this frame; set in preRender, drawn in postRender. */
         var icons: MultiTextureRenderTypeRenderer? = null
     }
@@ -159,8 +148,10 @@ object Markers {
         private val onScreen = OnScreen()
 
         override fun begin(location: ElementRenderLocation, context: Context) {
-            val dimension = if (location == ElementRenderLocation.WORLD_MAP) mapDimension() else null
-            context.markers = dimension?.let { onScreen.of(visibleIn(it), mapAreaOf(it)) } ?: emptyList()
+            context.markers = HookErrors.guard(FEATURE, emptyList()) {
+                val dimension = if (location == ElementRenderLocation.WORLD_MAP) mapDimension() else null
+                dimension?.let { onScreen.of(visibleIn(it), context.area) } ?: emptyList()
+            }
             context.next = 0
         }
 
@@ -197,7 +188,8 @@ object Markers {
         override fun shouldScaleBoxWithOptionalScale(): Boolean = true
         override fun isRightClickValid(marker: Marker): Boolean = true
 
-        override fun getTooltip(marker: Marker, context: Context, overMenu: Boolean): Tooltip = Tooltip(describe(marker))
+        override fun getTooltip(marker: Marker, context: Context, overMenu: Boolean): Tooltip =
+            Tooltip(HookErrors.guard(FEATURE, Component.literal(marker.name)) { describe(marker) })
 
         override fun getRightClickOptions(marker: Marker, target: IRightClickableElement): ArrayList<RightClickOption> {
             val options = ArrayList<RightClickOption>()
@@ -216,8 +208,9 @@ object Markers {
         // waypoints 200. Below those, so an icon never covers a waypoint.
         override fun getOrder(): Int = ORDER
 
-        // Xaero renders elements in two passes, shadows first ("pre"); both go through here.
-        override fun shouldRender(location: ElementRenderLocation, pre: Boolean): Boolean = location == ElementRenderLocation.WORLD_MAP
+        // Xaero renders elements in two passes, shadows first ("pre"), going through all of them in
+        // each; these have no shadows.
+        override fun shouldRender(location: ElementRenderLocation, pre: Boolean): Boolean = location == ElementRenderLocation.WORLD_MAP && !pre
 
         /**
          * Xaero divides an element's position by the dimension scale, because its own waypoints are
@@ -229,13 +222,23 @@ object Markers {
         override fun shouldBeDimScaled(): Boolean = false
 
         override fun preRender(info: ElementRenderInfo, buffers: XaeroBufferProvider, renderers: MultiTextureRenderTypeRendererProvider, pre: Boolean) {
-            context.icons = renderers.getRenderer(CustomRenderTypes.GUI_NEAREST)
+            HookErrors.guard(FEATURE) {
+                // Asked before the provider is for its elements. Worked out here, not left to the
+                // outlines' own hook: without that one Xaero was handed every structure there is.
+                val window = Minecraft.getInstance().window
+                val margin = size() * 4 * maxOf(1.0, info.screenSizeBasedScale) / info.scale + 16.0
+                context.area = Area.around(info.renderPos.x, info.renderPos.z,
+                    window.width / 2.0 / info.scale + margin, window.height / 2.0 / info.scale + margin)
+                context.icons = renderers.getRenderer(CustomRenderTypes.GUI_NEAREST)
+            }
         }
 
         override fun postRender(info: ElementRenderInfo, buffers: XaeroBufferProvider, renderers: MultiTextureRenderTypeRendererProvider, pre: Boolean) {
-            context.icons?.let(renderers::draw)
+            HookErrors.guard(FEATURE) {
+                context.icons?.let(renderers::draw)
+                buffers.endBatch()
+            }
             context.icons = null
-            buffers.endBatch()
         }
 
         override fun renderElementShadow(
@@ -250,19 +253,21 @@ object Markers {
         ): Boolean {
             val pose = graphics.pose()
             pose.pushPose()
-            pose.translate(partialX, partialY, 0.0)
-            pose.scale(scale, scale, 1f)
-            // A soft light square behind the icon while it is hovered.
-            if (hovered) graphics.fill(-half(), -half(), half(), half(), 0x70FFFFFF)
-            val renderer = context.icons
-            val view = Icons.view(marker.type)
-            if (renderer != null && view != null) {
-                Icons.quad(renderer.begin(view), pose.last().pose(), size(), if (marker.discovered) 1f else 0.5f)
-                if (marker.completed) Icons.tickView()?.let { Icons.tick(renderer.begin(it), pose.last().pose(), size()) }
-            } else {
-                // The picture could not be loaded: the kind's colour, so the marker is still there.
-                graphics.fill(-half() + 2, -half() + 2, half() - 2, half() - 2, 0xFF000000.toInt())
-                graphics.fill(-half() + 3, -half() + 3, half() - 3, half() - 3, 0xFF000000.toInt() or (marker.type.colour and 0xFFFFFF))
+            HookErrors.guard(FEATURE) {
+                pose.translate(partialX, partialY, 0.0)
+                pose.scale(scale, scale, 1f)
+                // A soft light square behind the icon while it is hovered.
+                if (hovered) graphics.fill(-half(), -half(), half(), half(), 0x70FFFFFF)
+                val renderer = context.icons
+                val view = Icons.view(marker.type)
+                if (renderer != null && view != null) {
+                    Icons.quad(renderer.begin(view), pose.last().pose(), size(), if (marker.discovered) 1f else 0.5f)
+                    if (marker.completed) Icons.tickView()?.let { Icons.tick(renderer.begin(it), pose.last().pose(), size()) }
+                } else {
+                    // The picture could not be loaded: the kind's colour, so the marker is still there.
+                    graphics.fill(-half() + 2, -half() + 2, half() - 2, half() - 2, 0xFF000000.toInt())
+                    graphics.fill(-half() + 3, -half() + 3, half() - 3, half() - 3, 0xFF000000.toInt() or (marker.type.colour and 0xFFFFFF))
+                }
             }
             pose.popPose()
             return true
@@ -296,8 +301,7 @@ object Markers {
     }
 
     private const val ORDER = -90
-    /** How long the world map's [mapArea] holds: a few frames, so one from a map since closed is not used. */
-    private const val AREA_NANOS = 250_000_000L
+    private const val FEATURE = "the icons on the world map"
     /**
      * How big an icon is drawn, in Xaero's element units (which its own marker size setting also
      * scales): 26 (asked for as 2px bigger than 24) times the icon size setting.

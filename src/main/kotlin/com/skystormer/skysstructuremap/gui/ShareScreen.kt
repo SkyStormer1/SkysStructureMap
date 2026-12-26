@@ -28,6 +28,8 @@ class ShareScreen(private val parent: Screen?, private val marker: Marker) : Scr
     private var query = ""
     private var page = 0
     private var rowsTop = 0
+    /** How many players a page shows. */
+    private var rows = ROWS
 
     private val rowWidgets = ArrayList<AbstractWidget>()
     private lateinit var pageLabel: StringWidget
@@ -69,7 +71,9 @@ class ShareScreen(private val parent: Screen?, private val marker: Marker) : Scr
         y += ROW + GAP
 
         rowsTop = y
-        y = rowsTop + ROWS * (ROW + GAP) + GAP
+        // The game's smallest window is 240 high, where a fifth row pushed Send and Cancel off the bottom.
+        rows = if (height < 250) ROWS - 1 else ROWS
+        y = rowsTop + rows * (ROW + GAP) + GAP
 
         val third = (WIDTH - GAP * 2) / 3
         previous = addRenderableWidget(Button.builder(Component.literal("<")) { page--; refreshRows() }.bounds(left, y, third, ROW).build())
@@ -101,7 +105,7 @@ class ShareScreen(private val parent: Screen?, private val marker: Marker) : Scr
         rowWidgets.clear()
 
         val players = players()
-        val pages = maxOf(1, (players.size + ROWS - 1) / ROWS)
+        val pages = maxOf(1, (players.size + rows - 1) / rows)
         page = page.coerceIn(0, pages - 1)
         pageLabel.message = Component.literal(if (players.isEmpty()) "" else "${page + 1} / $pages")
         previous.active = page > 0
@@ -121,7 +125,7 @@ class ShareScreen(private val parent: Screen?, private val marker: Marker) : Scr
         }
 
         var y = rowsTop
-        for (name in players.drop(page * ROWS).take(ROWS)) {
+        for (name in players.drop(page * rows).take(rows)) {
             val picked = name in chosen
             rowWidgets.add(addRenderableWidget(
                 Button.builder(Component.literal(if (picked) "✔ $name" else name).withStyle { if (picked) it.withColor(0x55FF55) else it }) {

@@ -342,7 +342,10 @@ object BobbyCoverage {
     private class Label(private val screen: Screen) : AbstractWidget(0, 0, 0, 0, Component.empty()) {
 
         override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
-            if (!shown) return
+            if (shown) HookErrors.guard("what Bobby saved under the mouse") { draw(graphics) }
+        }
+
+        private fun draw(graphics: GuiGraphicsExtractor) {
             val dimension = Markers.mapDimension() ?: return
             val (blockX, blockZ) = mouseBlock(screen) ?: return
             val font = Minecraft.getInstance().font

@@ -17,7 +17,6 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
-import net.fabricmc.loader.api.FabricLoader
 
 object StructureMapClient : ClientModInitializer {
 
@@ -71,15 +70,18 @@ object StructureMapClient : ClientModInitializer {
         }
     }
 
-    /** Saves and lets go of everything kept for the world you were in. */
+    /** Saves and lets go of everything kept for the world you were in, what was found first: whatever else fails, that is kept. */
     private fun leave() {
-        RoundBorders.close()
-        BobbyScan.stop(quietly = true)
-        BobbyCoverage.clear()
-        StructureStore.close()
-        StructureShare.clear()
-        Tracker.clear()
+        HookErrors.step("Stopping the Bobby scan") { BobbyScan.stop(quietly = true) }
+        HookErrors.step("Closing the structures file") { StructureStore.close() }
+        HookErrors.step("Leaving the world") {
+            RoundBorders.close()
+            BobbyCoverage.clear()
+            StructureShare.clear()
+        }
+        HookErrors.step("Letting go of what was seen") { Tracker.clear() }
         Worlds.leave()
+        HookErrors.clear()
         // Whatever was being saved is written before the game can close.
         Saves.flush()
     }
@@ -175,26 +177,26 @@ object StructureMapClient : ClientModInitializer {
     }
 
     private fun tick(client: Minecraft) {
-        addToXaero()
-        StructureShare.tick()
+        // Each by itself, its error logged once: one that fails every tick filled the log, or ended the game.
+        HookErrors.step("Adding to Xaero's maps") { addToXaero() }
+        HookErrors.step("Sending shared structures") { StructureShare.tick() }
         SpawnBoxes.tick(client)
-        BobbyCoverage.tick(client)
+        HookErrors.step("Reading Bobby's saved chunks") { BobbyCoverage.tick(client) }
+        HookErrors.step("Saving what the Bobby scan found") { BobbyScan.tick() }
         try {
             GhastPilot.tick(client)
         } catch (e: Throwable) {
             GhastPilot.stop("The ghast autopilot failed and let go; see the log")
-            Log.error("Ghast autopilot failed", e)
+            HookErrors.log("Ghast autopilot failed", e)
         }
         while (spawnBoxesKey.consumeClick()) {
             Config.spawnBoxesInWorld = !Config.spawnBoxesInWorld
             Config.save()
             Menus.say(if (Config.spawnBoxesInWorld) "Spawn boxes shown in the world" else "Spawn boxes hidden in the world")
         }
-        try {
+        HookErrors.step("Structure tracking") {
             followWorld(client)
             Tracker.tick(client)
-        } catch (e: Throwable) {
-            Log.error("Structure tracking failed this tick", e)
         }
     }
 
@@ -221,7 +223,7 @@ object StructureMapClient : ClientModInitializer {
             }
         }
         if (!minimapMarkersAdded) {
-            minimapMarkersAdded = if (!FabricLoader.getInstance().isModLoaded("xaerominimap")) true else try {
+            minimapMarkersAdded = if (!MapMods.xaeroMinimap) true else try {
                 MinimapMarkers.register().also { if (it) Log.info("Markers added to Xaero's minimap") }
             } catch (e: Throwable) {
                 Log.error("Could not add structure markers to Xaero's minimap", e)
