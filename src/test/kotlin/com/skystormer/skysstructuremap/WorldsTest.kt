@@ -185,7 +185,7 @@ class WorldsTest {
         assertEquals("singleplayer-New_World", WorldFiles.ofSave("New World"))
         assertNotEquals(WorldFiles.ofSave("New World"), WorldFiles.ofSave("New World (1)"))
         assertNotEquals(WorldFiles.ofSave("世界"), WorldFiles.ofSave("生存"))
-        assertEquals("mc.siteb.xyz", WorldFiles.ofServer("mc.siteb.xyz"))
+        assertEquals("play.example.net", WorldFiles.ofServer("play.example.net"))
     }
 
     private fun files(folder: Path) = Files.list(folder).use { all -> all.map { it.name }.toList() }.sorted()
