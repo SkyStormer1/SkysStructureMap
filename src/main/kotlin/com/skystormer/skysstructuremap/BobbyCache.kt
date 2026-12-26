@@ -77,6 +77,8 @@ object BobbyCache {
             if (current != null && !newest) return Result.failure(Missing("Bobby has nothing saved of this world yet, only of ${saved.size} other world${if (saved.size == 1) "" else "s"} " +
                 "of this server (from before it was reset, say), whose structures may not be here. If you know it is the same world, " +
                 "/${StructureShare.COMMAND} bobby newest scans the newest"))
+            if (current == null && !newest && saved.size > 1) return Result.failure(Missing("Could not tell which of the ${saved.size} worlds Bobby saved of this server is this one. " +
+                "If you know it is the newest, /${StructureShare.COMMAND} bobby newest scans that"))
             val latest = saved.maxBy { Files.getLastModifiedTime(it).toMillis() }
             if (saved.size > 1) notes.add("Bobby has ${saved.size} worlds saved for this server; reading the newest (${latest.name})")
             latest

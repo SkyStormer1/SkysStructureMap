@@ -47,6 +47,7 @@ object RoundBorders {
 
     /** Sets [dimension]'s border to [radius] blocks round [x], [z]. Says what came of it. */
     fun set(dimension: String, x: Double, z: Double, radius: Double): String {
+        if (!Worlds.settled) return NOT_KNOWN
         val border = Border(x, z, radius)
         borders = borders + (Worlds.key(dimension) to border)
         save()
@@ -65,11 +66,15 @@ object RoundBorders {
 
     /** Takes [dimension]'s border away. Says what came of it. */
     fun clear(dimension: String): String {
+        if (!Worlds.settled) return NOT_KNOWN
         if (of(dimension) == null) return "No round border is set for $dimension"
         borders = borders - Worlds.key(dimension)
         save()
         return "The round border of $dimension is taken away; the ghast autopilot keeps to the game's own border"
     }
+
+    /** Kept by the world too: before that is known it would be another's border. */
+    private const val NOT_KNOWN = "Still finding out which world this is: try again in a moment"
 
     private val GSON = GsonBuilder().setPrettyPrinting().create()
 

@@ -84,7 +84,15 @@ object Tracker {
         ticks++
         if (ticks % 10 == 0L) {
             val blocks = BlockSource.of(level)
-            for (detection in groups.detections) if (detection.changed) update(detection, blocks)
+            for (detection in groups.detections) {
+                if (detection.awaited.any { (x, z) -> level.hasChunk(x, z) }) {
+                    // The biome it needs may be there: asked again, though nothing more of it was seen.
+                    detection.awaited = emptyList()
+                    detection.lookedAt[Step.MATCH.ordinal] = -1
+                    detection.changed = true
+                }
+                if (detection.changed) update(detection, blocks)
+            }
         }
         manager.tick(player.blockX, player.blockZ)
         if (ticks % LET_GO_EVERY == 0L) letGoOfFar { x, z -> level.hasChunk(x, z) }
@@ -254,7 +262,13 @@ object Tracker {
             val copy = detection.copy()
             val bounds = copy.bounds ?: return@ask null
             RecogniseManager.Job(bounds.grow(reachOf(detection.type, fitter))) { blocks ->
-                if (!inItsBiomes(copy, blocks)) return@Job { logBiomes(detection) }
+                if (!inItsBiomes(copy, blocks)) {
+                    val awaited = missingRound(copy, blocks)
+                    return@Job {
+                        logBiomes(detection)
+                        detection.awaited = awaited
+                    }
+                }
                 val started = System.nanoTime()
                 val (match, report) = fitOnce(copy, blocks, fitter)
                 val millis = (System.nanoTime() - started) / 1_000_000
@@ -1044,6 +1058,13 @@ object Tracker {
             }
         }
         return false
+    }
+
+    /** The chunks [biomeNear] looks at that are not there yet. */
+    private fun missingRound(detection: Detection, level: BlockSource): List<Pair<Int, Int>> {
+        val area = detection.bounds?.grow(Specs.of(detection.type).biomeReach) ?: return emptyList()
+        return ((area.minX shr 4)..(area.maxX shr 4)).flatMap { x -> ((area.minZ shr 4)..(area.maxZ shr 4)).map { z -> x to z } }
+            .filterNot { (x, z) -> level.hasChunk(x, z) }
     }
 
     /** How far apart [biomeNear] asks: the game keeps a biome for each 4 × 4 × 4 blocks. */

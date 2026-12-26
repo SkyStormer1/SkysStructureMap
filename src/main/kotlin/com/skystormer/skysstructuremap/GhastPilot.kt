@@ -429,7 +429,7 @@ object GhastPilot {
         for (northSouth in listOf(false, true)) {
             for (shift in 0 until 2 * (reach + 1) + 1 step PHASE_STEP) {
                 check()
-                val runs = runs(northSouth, shift, reach, minX, maxX, minZ, maxZ, round, ::isMissing)
+                val runs = runs(northSouth, shift, reach, minX, maxX, minZ, maxZ, bounds, round, ::isMissing)
                 val order = nearestFirst(runs, fromX, fromZ)
                 shorten(order, fromX, fromZ)
                 val length = lengthOf(order, fromX, fromZ)
@@ -459,7 +459,7 @@ object GhastPilot {
      * block x, z of its two ends.
      */
     private fun runs(
-        northSouth: Boolean, shift: Int, reach: Int, minX: Int, maxX: Int, minZ: Int, maxZ: Int, round: RoundBorders.Border?,
+        northSouth: Boolean, shift: Int, reach: Int, minX: Int, maxX: Int, minZ: Int, maxZ: Int, bounds: IntArray, round: RoundBorders.Border?,
         isMissing: (Int, Int) -> Boolean,
     ): ArrayList<DoubleArray> {
         val half = reach + 1
@@ -482,8 +482,8 @@ object GhastPilot {
                 val a = minOf(start, end)
                 val b = maxOf(start, end)
                 val across = middle * 16 + 8.0
-                val p = if (northSouth) clampInside(round, across, a * 16 + 8.0) else clampInside(round, a * 16 + 8.0, across)
-                val q = if (northSouth) clampInside(round, across, b * 16 + 8.0) else clampInside(round, b * 16 + 8.0, across)
+                val p = if (northSouth) clampInside(bounds, round, across, a * 16 + 8.0) else clampInside(bounds, round, a * 16 + 8.0, across)
+                val q = if (northSouth) clampInside(bounds, round, across, b * 16 + 8.0) else clampInside(bounds, round, b * 16 + 8.0, across)
                 out += doubleArrayOf(p.first, p.second, q.first, q.second)
                 start = Int.MAX_VALUE
                 end = Int.MIN_VALUE
@@ -521,8 +521,11 @@ object GhastPilot {
         return 2 + kotlin.math.ceil(sqrt((reach * reach - a * a).toDouble().coerceAtLeast(0.0))).toInt() - 1
     }
 
-    /** [x], [z] moved straight in towards the round border's middle if it is not [BORDER_MARGIN] inside it. */
-    private fun clampInside(round: RoundBorders.Border?, x: Double, z: Double): Pair<Double, Double> {
+    /** [x], [z] moved [BORDER_MARGIN] inside the game's border ([bounds]), and straight in towards the round one's middle, if it is not. */
+    private fun clampInside(bounds: IntArray, round: RoundBorders.Border?, atX: Double, atZ: Double): Pair<Double, Double> {
+        fun between(at: Double, from: Int, to: Int) = if (to - from <= 2 * BORDER_MARGIN) (from + to) / 2.0 else at.coerceIn(from + BORDER_MARGIN, to - BORDER_MARGIN)
+        val x = between(atX, bounds[0], bounds[1])
+        val z = between(atZ, bounds[2], bounds[3])
         if (round == null) return x to z
         val room = round.radius - BORDER_MARGIN
         val out = hypot(x - round.x, z - round.z)

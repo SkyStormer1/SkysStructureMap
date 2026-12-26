@@ -134,6 +134,9 @@ class Detection(val id: Int, val type: StructureType, val dimension: String) {
     var inBiome = 0
     var biomeLogged = false
 
+    /** Not in its biomes as far as could be seen: the chunks near it that were not there to ask. Looked at again once one is. */
+    var awaited: List<Pair<Int, Int>> = emptyList()
+
     /** Temples: the game's own layout has been found in it, so it stays recognised. */
     var proved = false
 

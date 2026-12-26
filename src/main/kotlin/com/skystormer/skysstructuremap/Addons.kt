@@ -16,7 +16,8 @@ object Addons {
     private val structureHiders = CopyOnWriteArrayList<StructureHider>()
 
     /** Raised whenever what add-ons hide may have changed, so what is drawn is worked out again. */
-    @Volatile var hidingVersion = 0
+    val hidingVersion: Int get() = hidings.get()
+    private val hidings = java.util.concurrent.atomic.AtomicInteger()
 
     fun addStructureHider(hider: StructureHider) {
         structureHiders += hider
@@ -30,6 +31,6 @@ object Addons {
     @Volatile var sharing = false
 
     fun hidingChanged() {
-        hidingVersion++
+        hidings.incrementAndGet()
     }
 }

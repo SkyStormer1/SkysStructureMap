@@ -49,6 +49,9 @@ object Worlds {
     var here: String? = null
         private set
 
+    /** The world each dimension was in when you were last in it and that was known. */
+    private val last = HashMap<String, String?>()
+
     private var level: ClientLevel? = null
     private var waited = 0
 
@@ -65,15 +68,14 @@ object Worlds {
 
     /**
      * Each tick, before anything found is looked at. Answers whether the world of the dimension you
-     * are in is another now, though you never left it: picked on the map, say.
+     * are in is another now than when last known: picked on the map, or the server sent you on to it.
      */
     fun tick(minecraft: Minecraft): Boolean {
         val now = minecraft.level ?: return false
         val changedLevel = now !== level
         if (changedLevel) {
             level = now
-            settled = false
-            waited = 0
+            unsettle()
         }
         // A world on this computer has a file of its own.
         if (minecraft.hasSingleplayerServer()) {
@@ -84,12 +86,16 @@ object Worlds {
         return take(XaeroWorld.read(now), dimensionId(now))
     }
 
+    /** Loaded anew: which world it is of has to be told again. */
+    internal fun unsettle() {
+        settled = false
+        waited = 0
+    }
+
     /** [tick] apart from the game: takes in [reading] for the dimension you are in, [here]. */
     fun take(reading: WorldReading?, here: String): Boolean {
         // What is saved comes first: it says which world is the main one.
         val known = mains ?: return false
-        val before = of(here)
-        val wasSettled = settled
         if (reading != null && (reading.settled || settled)) {
             read = read + reading.ids
             val id = read[here]
@@ -102,7 +108,10 @@ object Worlds {
         }
         this.here = here
         if (!settled) settled = reading?.settled == true || waitedEnough(reading)
-        return wasSettled && of(here) != before
+        if (!settled) return false
+        val changed = here in last && last[here] != of(here)
+        last[here] = of(here)
+        return changed
     }
 
     private fun waitedEnough(reading: WorldReading?): Boolean {
@@ -125,6 +134,7 @@ object Worlds {
         settled = false
         level = null
         waited = 0
+        last.clear()
     }
 
     /** Of the worlds [read], those that are not their dimension's main one. A dimension with none known to be is in it. */

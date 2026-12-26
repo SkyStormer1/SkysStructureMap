@@ -174,7 +174,7 @@ object StructureShare {
     fun accept(code: String) {
         if (code == Menus.UNDO) return Menus.undo()
         val shared = decode(code) ?: return Menus.say("That structure code could not be read.")
-        if (!StructureStore.isOpen) return Menus.say("Join a world first.")
+        whyNot()?.let { return Menus.say(it) }
         if (!add(shared)) return Menus.say("That ${shared.type.displayName} is already on your map.")
         Menus.say("Added the ${shared.type.displayName} to your ${dimensionName(shared.dimension)} map")
     }
@@ -191,7 +191,7 @@ object StructureShare {
             Log.error("Could not read the clipboard", e)
             return Menus.tell("Could not read the clipboard")
         }
-        if (!StructureStore.isOpen) return Menus.tell("Join a world first.")
+        whyNot()?.let { return Menus.tell(it) }
         val (found, unread) = readAll(text)
         var added = 0
         var there = 0
@@ -203,6 +203,15 @@ object StructureShare {
         if (there > 0) parts += "$there already on your map"
         if (unread > 0) parts += "$unread not understood"
         Menus.tell("From the clipboard: " + parts.joinToString(", "))
+    }
+
+    /** Why nothing can be added just now; null if it can. */
+    private fun whyNot(): String? = when {
+        !StructureStore.isOpen -> "Join a world first."
+        // Added now it would be gone again on leaving.
+        StructureStore.locked -> "Your structures file could not be read, so nothing can be added to it; the log says more."
+        !Worlds.settled -> "Still finding out which world this is: try again in a moment."
+        else -> null
     }
 
     /** Puts [shared] on your map as found, unless it is there already: false then. */

@@ -30,7 +30,10 @@ class WorldsTest {
     }
 
     @BeforeEach
-    fun open() = Worlds.open(mapOf(OVERWORLD to main))
+    fun open() {
+        leave()
+        Worlds.open(mapOf(OVERWORLD to main))
+    }
 
     private fun settle(vararg ids: Pair<String, String>) = Worlds.take(WorldReading(mapOf(*ids), settled = true, byHand = false), OVERWORLD)
 
@@ -77,6 +80,17 @@ class WorldsTest {
         assertFalse(settle(OVERWORLD to "mw3,1,-2"))
         assertFalse(settle(OVERWORLD to "mw3,1,-2", NETHER to "mw9,1,9"), "another dimension's is not where you are")
         assertTrue(settle(OVERWORLD to main), "and back")
+    }
+
+    /** Sent on by the server: the dimension is loaded anew, and it takes a moment to know which world it is of. */
+    @Test
+    fun anotherWorldIsNoticedAcrossTheMomentItIsNotKnown() {
+        settle(OVERWORLD to main)
+        Worlds.unsettle()
+        assertFalse(Worlds.take(WorldReading(mapOf(OVERWORLD to main), settled = false, byHand = false), OVERWORLD))
+        assertTrue(settle(OVERWORLD to "mw3,1,-2"))
+        Worlds.unsettle()
+        assertFalse(settle(OVERWORLD to "mw3,1,-2"), "the same one, loaded anew")
     }
 
     @Test
@@ -178,6 +192,9 @@ class WorldsTest {
             assertFalse(api.put(first, friend), "nothing goes into a world you left")
             assertTrue(api.put(second, friend))
             assertEquals("mw3,1,-2", StructureStore.byId("friend")!!.world)
+            val taken = com.skystormer.skysstructuremap.api.ApiStructure("main", "witch_hut", OVERWORLD, friend.box, 5L)
+            assertFalse(api.put(second, taken), "that id is one of the main world's")
+            assertEquals(box, StructureStore.byId("main")!!.box)
             assertFalse(api.put(second, com.skystormer.skysstructuremap.api.ApiStructure("n", "fortress", NETHER, given.box, 5L)), "its Nether's world is not known here")
         } finally {
             StructureStore.close()

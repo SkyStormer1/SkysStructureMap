@@ -144,22 +144,24 @@ object StructureMapApi {
     /**
      * Puts [structure] on the map as found, or replaces the one with its id. Saved within half a
      * minute. Answers false, and does nothing, for a kind this version does not know, a box no
-     * structure could have, a dimension that is not an id, an empty id, or outside a world. One the
+     * structure could have, a dimension that is not an id, an empty id, outside a world, or while the
+     * structures file could not be read and nothing can be saved. One the
      * player deleted is put on the map all the same, and [isDeleted] still says so: ask that first to leave those alone.
      */
     @JvmStatic
     fun put(structure: ApiStructure): Boolean = put(structure, world = null)
 
-    /** [put] in [place] ([placeKey]): also false when you are not there (any more), or for a dimension it does not cover. Since version 2. */
+    /** [put] in [place] ([placeKey]): also false when you are not there (any more), for a dimension it does not cover, or for the id of one in another place. Since version 2. */
     @JvmStatic
     fun put(place: String, structure: ApiStructure): Boolean {
         val (here, world) = placeOf(place) ?: return false
         if (world != null && structure.dimension != here) return false
+        StructureStore.byId(structure.id)?.let { if (it.world != world) return false }
         return put(structure, world)
     }
 
     private fun put(structure: ApiStructure, world: String?): Boolean {
-        if (!StructureStore.isOpen) return false
+        if (!StructureStore.isOpen || StructureStore.locked) return false
         val given = fromApi(structure) ?: return false
         if (!given.box.isPossible() || !StructureShare.isDimension(given.dimension) || given.id.isBlank() || given.id == Menus.DELETED) return false
         val old = StructureStore.byId(given.id)

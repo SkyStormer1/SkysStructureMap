@@ -78,6 +78,7 @@ object BobbyScan {
             return
         }
         job.stopped = true
+        job.letGo()
         running = null
         if (!quietly) Menus.tell("Stopping the scan of Bobby's cache")
     }
@@ -153,6 +154,8 @@ object BobbyScan {
 
         /** Each tick: goes on saving what was found. Main thread. */
         fun tick() {
+            // Which world this is, is not known just now: what is found goes into it once it is.
+            if (!stopped && !Worlds.settled) return
             val until = System.nanoTime() + TAKE_NANOS
             while (taking.isNotEmpty() && here()) {
                 if (!taking.first().more(until)) return
@@ -162,6 +165,13 @@ object BobbyScan {
                 read = null
                 finish(it)
             }
+        }
+
+        /** Stopped: no more of it is saved, and what was so far is made whole, unless you have left already. Main thread. */
+        fun letGo() {
+            val begun = taking.firstOrNull()?.takeIf { it.begun }
+            taking.clear()
+            if (begun != null && StructureStore.isOpen && StructureStore.worldName == world) begun.finish()
         }
 
         private fun finish(seconds: Long) {
@@ -277,6 +287,7 @@ object BobbyScan {
         // A fortress group holding more than one fortress is saved as one for each.
         private val all = recognised.flatMap { it.parts.ifEmpty { listOf(it) } }
         private var next = 0
+        val begun: Boolean get() = next > 0
 
         /** Goes on until [until] (as [System.nanoTime]); true once all are saved. */
         fun more(until: Long): Boolean {
@@ -290,13 +301,18 @@ object BobbyScan {
             } finally {
                 Tracker.joining = true
             }
+            finish()
+            return true
+        }
+
+        /** Once no more is to come. */
+        fun finish() {
             // Mineshafts saved in pieces joined once, now all are in ([StructureStore.joinedMineshafts]).
             val into = StructureStore.joinMineshafts()
             Tracker.followJoins(into)
             for (detection in all) detection.storedId?.let { id -> into[id]?.let { detection.storedId = it } }
             Tracker.relinkUndiscovered()
             StructureStore.saveIfChanged(now = true)
-            return true
         }
     }
 
