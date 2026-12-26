@@ -44,6 +44,8 @@ object StructureMapClient : ClientModInitializer {
         addLegendToTheMap()
         // Once every mod has added its blocks, and before you can join a world.
         ClientLifecycleEvents.CLIENT_STARTED.register { Tracker.warmUp() }
+        // Closing the game straight from a world: what was found last is written first.
+        ClientLifecycleEvents.CLIENT_STOPPING.register { HookErrors.step("Closing the structures file") { StructureStore.close() } }
         ClientTickEvents.END_CLIENT_TICK.register { client -> tick(client) }
     }
 

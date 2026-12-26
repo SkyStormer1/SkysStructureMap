@@ -22,6 +22,8 @@ class RecogniseManagerTest {
         }
     }
 
+    private val BROKEN = 5_000
+
     private object Nothing : BlockSource {
         override fun hasChunk(chunkX: Int, chunkZ: Int) = true
         override fun getBlockState(pos: BlockPos): BlockState = Blocks.AIR.defaultBlockState()
@@ -37,7 +39,7 @@ class RecogniseManagerTest {
         copies++
         var left = slices
         object : RecogniseManager.Copying {
-            override fun more(until: Long) = if (--left <= 0) Nothing else null
+            override fun more(until: Long) = if (it.minX == BROKEN) error("a broken chunk, on purpose") else if (--left <= 0) Nothing else null
         }
     })
 
@@ -137,6 +139,15 @@ class RecogniseManagerTest {
         ask(d)
         work()
         assertEquals(1, looked.size)
+    }
+
+    @Test
+    fun chunksThatCannotBeCopiedHoldUpNoOther() {
+        ask(group(1, BROKEN))
+        ask(group(2, 9_000))
+        work()
+        work()
+        assertEquals(listOf(2), looked)
     }
 
     @Test

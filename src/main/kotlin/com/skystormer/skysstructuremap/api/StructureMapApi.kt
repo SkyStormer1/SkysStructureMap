@@ -186,14 +186,20 @@ object StructureMapApi {
     /** Whether the player deleted a structure of [kind] in [dimension] at [box] (deleted ones are not added back when seen). */
     @JvmStatic
     fun isDeleted(kind: String, dimension: String, box: ApiBox): Boolean =
-        StructureType.byId(kind)?.let { StructureStore.isDeleted(it, dimension, box.toBox(), world = null) } ?: false
+        isDeleted(kind, dimension, box, null)
 
     /** [isDeleted] in [place] ([placeKey]). Since version 2. */
     @JvmStatic
     fun isDeleted(place: String, kind: String, dimension: String, box: ApiBox): Boolean {
         val (here, world) = placeOf(place) ?: return false
         if (world != null && dimension != here) return false
-        return StructureType.byId(kind)?.let { StructureStore.isDeleted(it, dimension, box.toBox(), world) } ?: false
+        return isDeleted(kind, dimension, box, world)
+    }
+
+    // A box no structure could have is none that was deleted, nor the same as any: so far across that its size overflows, it passed for near everything.
+    private fun isDeleted(kind: String, dimension: String, box: ApiBox, world: String?): Boolean {
+        val type = StructureType.byId(kind) ?: return false
+        return box.toBox().let { it.isPossible() && StructureStore.isDeleted(type, dimension, it, world) }
     }
 
     /**
@@ -204,7 +210,7 @@ object StructureMapApi {
     fun isSame(a: ApiStructure, b: ApiStructure): Boolean {
         val x = fromApi(a) ?: return false
         val y = fromApi(b) ?: return false
-        return StructureStore.sameSaved(x, y)
+        return x.box.isPossible() && y.box.isPossible() && StructureStore.sameSaved(x, y)
     }
 
     // Hiding

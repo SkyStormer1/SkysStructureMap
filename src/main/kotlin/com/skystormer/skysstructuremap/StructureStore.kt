@@ -423,7 +423,7 @@ object StructureStore {
 
     /**
      * A structures file's text, with the entries that could not be read put back unchanged: each
-     * structure on a line of its own, to be read and edited by hand, yet a third as big as with a
+     * structure on a line of its own, to be read and edited by hand, yet less than half as big as with a
      * line for each number.
      */
     fun write(contents: Contents): String = buildString {
@@ -562,13 +562,20 @@ object StructureStore {
         val kept = ArrayList<Structure>()
         // Only one of the same kind in the same dimension can be the same: each is looked for among
         // those (where each sits in [kept]) rather than among all kept so far.
-        val alike = HashMap<Pair<StructureType, String>, ArrayList<Int>>()
+        // Dungeons, the most by far, are one only when they overlap: just among those standing near.
+        val alike = HashMap<Triple<StructureType, String, Long>, ArrayList<Int>>()
+        fun places(s: Structure): List<ArrayList<Int>> {
+            val b = s.box
+            val cells = if (s.type != StructureType.DUNGEON) listOf(0L)
+            else ((b.minX shr CELL)..(b.maxX shr CELL)).flatMap { x -> ((b.minZ shr CELL)..(b.maxZ shr CELL)).map { z -> cellOf(x, z) } }
+            return cells.map { alike.getOrPut(Triple(s.type, s.dimension, it)) { ArrayList() } }
+        }
         var joined = 0
         for (s in structures.sortedBy { it.discovered }) {
-            val same = alike.getOrPut(s.type to s.dimension) { ArrayList() }
-            val index = same.firstOrNull { sameSaved(kept[it], s) } ?: -1
+            val same = places(s)
+            val index = same.mapNotNull { near -> near.firstOrNull { sameSaved(kept[it], s) } }.minOrNull() ?: -1
             if (index < 0) {
-                same.add(kept.size)
+                same.forEach { it.add(kept.size) }
                 kept.add(s)
                 continue
             }

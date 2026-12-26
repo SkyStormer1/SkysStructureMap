@@ -119,7 +119,14 @@ class RecogniseManager(
             if (lane.busy == null && !begin(lane)) return
             // Being worked out: it comes back by itself.
             val copy = lane.copy ?: return
-            val blocks = copy.more(until) ?: return
+            val blocks = try {
+                copy.more(until)
+            } catch (e: Throwable) {
+                // Given up on, or it would be tried every tick for good and the rest never have a turn.
+                Log.error("Could not copy the chunks round #${lane.busy?.detection?.id}", e)
+                free(lane)
+                continue
+            } ?: return
             run(lane, blocks)
         }
     }
@@ -175,7 +182,7 @@ class RecogniseManager(
                     free(lane)
                     // One that takes long is asked for less often, or a huge group would keep the rest waiting.
                     val at = asked.step.ordinal
-                    detection.nextLook[at] = maxOf(detection.nextLook[at], clock() + took * REST)
+                    detection.nextLook[at] = maxOf(detection.nextLook[at], clock() + minOf(took * REST, MOST_REST))
                     // Some of its blocks were given to a group of their own since: what fitted may be theirs.
                     // It is looked at again, as those blocks left are something new.
                     if (done != null && detection.splits == splits) done()
@@ -191,6 +198,7 @@ class RecogniseManager(
 
         /** A group rests this many times as long as it took. */
         private const val REST = 4
+        private const val MOST_REST = 30_000L
 
         fun worker(name: String): Executor =
             Executors.newSingleThreadExecutor { Thread(it, "Sky's Structure Map $name").apply { isDaemon = true; priority = Thread.MIN_PRIORITY } }

@@ -292,6 +292,42 @@ class LiveRecogniseTest {
     }
 
     @Test
+    fun everyWreckSavedAsSoonAsItIsSeenEndsAsWhatItIs() {
+        for (name in ShipwreckFit.names) {
+            val whole = World(design(ShipwreckFit, name, 160, 50, 160), Blocks.WATER, "ocean")
+            val box = atOnce(whole, StructureType.SHIPWRECK)
+            val world = World(whole.blocks, whole.rest, whole.biome)
+            begin(world)
+            for (chunk in chunksOf(world).sortedBy { it.second }) {
+                load(world, StructureType.SHIPWRECK, chunk)
+                repeat(5) { halfASecond(world) }
+                Tracker.detections.filter { it.box != null && it.storedId == null }.forEach(Tracker::takeIn)
+            }
+            repeat(6) { halfASecond(world) }
+            val saved = StructureStore.all.single()
+            assertEquals("half" in name, "half" in saved.variant!!, "$name saved as ${saved.variant}")
+            assertEquals(box, saved.box, name)
+            StructureStore.drop(saved.id)
+        }
+    }
+
+    @Test
+    fun dungeonsSavedTwiceAreJoinedWhereverTheyStand() {
+        // Kept by where they stand: the squares' edges, 0 among them, must part none that overlap.
+        val random = java.util.Random(3)
+        val saved = (0 until 400).map { i ->
+            val x = random.nextInt(400) - 200
+            val z = random.nextInt(400) - 200
+            Structure("$i", StructureType.DUNGEON, OVERWORLD, Box(x, 10, z, x + 8, 15, z + 8), i.toLong())
+        }
+        val plain = ArrayList<Structure>()
+        for (s in saved) if (plain.none { StructureStore.sameSaved(it, s) }) plain.add(s)
+        val (kept, joined) = StructureStore.joinDuplicates(saved)
+        assertEquals(plain.map { it.id }, kept.map { it.id })
+        assertEquals(400 - plain.size, joined)
+    }
+
+    @Test
     fun whatAScanFoundIsSavedAPartAtATime() {
         val found = (0 until 20).map { i -> Detection(i, StructureType.END_GATEWAY, END).also { it.box = Box(i * 500, 60, 0, i * 500 + 2, 64, 2) } }
         val counted = HashMap<Tracker.Taken, Int>()
