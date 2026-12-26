@@ -219,11 +219,21 @@ class WorldsTest {
     fun aRenamedWorldKeepsItsStructures(@TempDir folder: Path) {
         Files.writeString(folder.resolve("singleplayer-Castle.json"), "mine")
         Files.writeString(folder.resolve("singleplayer-Castle.borders.json"), "borders")
+        Files.writeString(folder.resolve("singleplayer-Castle.sync.json"), "an add-on's")
         Files.writeString(folder.resolve("singleplayer-Castles.json"), "another's")
         WorldFiles.takeOver(folder, WorldFiles.ofSave("New World"), "singleplayer-Castle", listOf("New World", "Castles"))
         val key = WorldFiles.ofSave("New World")
-        assertEquals(listOf("singleplayer-Castles.json", "$key.borders.json", "$key.json").sorted(), files(folder))
+        assertEquals(listOf("singleplayer-Castles.json", "$key.borders.json", "$key.sync.json", "$key.json").sorted(), files(folder))
         assertEquals("mine", Files.readString(folder.resolve("$key.json")))
+    }
+
+    @Test
+    fun aWorldWhoseNameGoesOnAfterADotKeepsItsFile(@TempDir folder: Path) {
+        // Both as they were named by the list, their folders called something else.
+        Files.writeString(folder.resolve("singleplayer-Test.json"), "mine")
+        Files.writeString(folder.resolve("singleplayer-Test.21.json"), "another's")
+        WorldFiles.takeOver(folder, WorldFiles.ofSave("New World"), "singleplayer-Test", listOf("New World", "Another"))
+        assertEquals(listOf("singleplayer-Test.21.json", "${WorldFiles.ofSave("New World")}.json").sorted(), files(folder))
     }
 
     @Test

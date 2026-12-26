@@ -98,6 +98,8 @@ abstract class DockPanel(protected val screen: Screen, private val id: String, t
     private var cornerScale = 1f
     private var wantFront = false
     private var thumbGrab = 0.0
+    /** How many rows the panel was given when the drag began. */
+    private var startRows = 1
 
     /** The panel's unscaled width and height, as last laid out. */
     protected var baseWidth = 0
@@ -395,6 +397,7 @@ abstract class DockPanel(protected val screen: Screen, private val id: String, t
         startX = event.x()
         startY = event.y()
         moved = false
+        startRows = record.int("rows")
     }
 
     /** In front of the other panels, as if just clicked. */
@@ -435,7 +438,11 @@ abstract class DockPanel(protected val screen: Screen, private val id: String, t
                 snapTo = findSnap(r.int("left"), r.int("top"))
             }
             Drag.SCROLL -> scrollTo(localY(my))
-            Drag.ROWS -> r["rows"] = floor(((my - y) / scale - listTop) / ROW).toInt().coerceIn(1, MAX_ROWS)
+            Drag.ROWS -> {
+                val at = floor(((my - y) / scale - listTop) / ROW).toInt()
+                // Below the last line of a short list, only more rows than it had: those it has no lines for are kept.
+                r["rows"] = (if (at >= itemCount()) maxOf(at, startRows) else at).coerceIn(1, MAX_ROWS)
+            }
             Drag.WIDTH -> {
                 val stack = stack()
                 val natural = sharedNatural(stack)

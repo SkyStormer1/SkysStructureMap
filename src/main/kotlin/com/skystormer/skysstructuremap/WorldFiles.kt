@@ -37,10 +37,10 @@ object WorldFiles {
             Log.info("{} stays with the world whose folder has that name; this one starts its own, {}.json", old, key)
             return
         }
-        // Everything kept beside it goes along, but what could be a world's whose key only starts the same.
+        // What this mod keeps beside it goes along. Not all that starts the same: `Test.21.json` is a world's called Test.21.
         val longer = others.filter { it.startsWith("$before.") }
         val files = Files.list(folder).use { all ->
-            all.filter { Files.isRegularFile(it) && (it == old || it.name.startsWith("$before.") && longer.none { other -> it.name.startsWith("$other.") }) }.toList()
+            all.filter { Files.isRegularFile(it) && (it == old || BESIDE.matchesAt(it.name.removePrefix(before), 0) && it.name.startsWith("$before.") && longer.none { other -> it.name.startsWith("$other.") }) }.toList()
         }
         // The structures last: until they are there, this is tried again.
         for (file in files.sortedBy { it == old }) {
@@ -50,6 +50,9 @@ object WorldFiles {
         }
         Log.info("Took over {} file(s) kept as {} for this world, now {}", files.size, before, key)
     }
+
+    /** How the names of the files kept beside a world's structures go on after its key; `sync` is an add-on's. */
+    private val BESIDE = Regex("""\.((borders|sync)\.)?json""")
 
     private val SAFE = Regex("[A-Za-z0-9._-]")
     private val UNSAFE = Regex("[^A-Za-z0-9._-]")
