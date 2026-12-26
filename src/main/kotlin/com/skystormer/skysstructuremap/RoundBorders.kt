@@ -84,6 +84,8 @@ object RoundBorders {
             }
         } catch (e: Exception) {
             Log.error("Could not read $file; no round borders are set", e)
+            // Setting one saves over it.
+            SafeFiles.keepUnreadable(file)
             emptyMap()
         }
     }

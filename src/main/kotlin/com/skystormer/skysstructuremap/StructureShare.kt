@@ -58,7 +58,7 @@ object StructureShare {
     /** Longest names first, so "End City" is never read out of "End Gateway" or the like. */
     private val names by lazy { StructureType.entries.sortedByDescending { it.displayName.length } }
 
-    private const val PATTERN = """(.*?)(\S[^:]*): (-?\d+) (-?\d+) (-?\d+) \(([^)]+)\) · box (-?\d+) (-?\d+) (-?\d+) to (-?\d+) (-?\d+) (-?\d+)"""
+    private const val PATTERN = """(\S[^:]*): (-?\d+) (-?\d+) (-?\d+) \(([^)]+)\) · box (-?\d+) (-?\d+) (-?\d+) to (-?\d+) (-?\d+) (-?\d+)"""
     private val LINE = Regex("""$PATTERN\s*$""")
     /** For pasted text: anywhere in a line, with more after it (Discord's "(edited)", say). */
     private val ANYWHERE = Regex("""$PATTERN(?!\d)""")
@@ -92,15 +92,15 @@ object StructureShare {
 
     private fun read(m: MatchResult): Shared? {
         val g = m.groupValues
-        val named = g[2]
+        val named = g[1]
         val type = names.firstOrNull { named.endsWith(it.displayName) } ?: return null
-        val n = (7..12).map { g[it].toIntOrNull() ?: return null }
+        val n = (6..11).map { g[it].toIntOrNull() ?: return null }
         val box = Box(n[0], n[1], n[2], n[3], n[4], n[5])
-        val dimension = when (g[6]) {
+        val dimension = when (g[5]) {
             "Overworld" -> OVERWORLD
             "Nether" -> NETHER
             "End" -> END
-            else -> g[6].let { if (':' in it) it else "minecraft:$it" }
+            else -> g[5].let { if (':' in it) it else "minecraft:$it" }
         }
         return Shared(type, dimension, box, null).takeIf(::isValid)
     }
@@ -111,8 +111,11 @@ object StructureShare {
      */
     private fun isValid(shared: Shared): Boolean {
         return shared.box.isPossible() &&
-            DIMENSION.matches(shared.dimension) && (shared.variant?.length ?: 0) <= MAX_VARIANT
+            isDimension(shared.dimension) && (shared.variant?.length ?: 0) <= MAX_VARIANT
     }
+
+    /** Whether [text] is a dimension's id, as the game writes them. */
+    fun isDimension(text: String): Boolean = DIMENSION.matches(text)
 
     /** A shared structure from a code, or null if it is not one of ours or is damaged. */
     fun decode(code: String): Shared? = try {
@@ -205,17 +208,27 @@ object StructureShare {
     /** Puts [shared] on your map as found, unless it is there already: false then. */
     private fun add(shared: Shared): Boolean {
         val existing = StructureStore.inDimension(shared.dimension)
-            .firstOrNull { it.type == shared.type && Specs.sameStructure(it.type, it.box, shared.box) }
+            .firstOrNull { it.type == shared.type && isThere(it, shared.box) }
         if (existing != null) return false
         // Adding it yourself undoes having deleted it.
         StructureStore.undelete(shared.type, shared.dimension, shared.box)
         val structure = Structure(UUID.randomUUID().toString(), shared.type, shared.dimension, shared.box, System.currentTimeMillis(), shared.variant, world = Worlds.of(shared.dimension))
         StructureStore.put(structure)
         // It may already be in view but not visited: it is the saved one now.
-        Tracker.detections.filter { it.type == shared.type && it.dimension == shared.dimension && it.box?.overlaps(shared.box) == true }
+        Tracker.detections.filter { (it.storedId == null || it.storedId == Menus.DELETED) && it.type == shared.type && it.dimension == shared.dimension && it.box?.overlaps(shared.box) == true }
             .forEach { it.storedId = structure.id }
         Log.info("Added a shared {} at {}", shared.type.id, shared.box)
         return true
+    }
+
+    /**
+     * Whether [saved] is the one shared, at [box]. Mineshafts cross into each other, so one near or
+     * touching yours may well be another: only one that is mostly the same place is the same.
+     */
+    private fun isThere(saved: Structure, box: Box): Boolean {
+        if (saved.type != StructureType.MINESHAFT) return Specs.sameStructure(saved.type, saved.box, box)
+        fun area(b: Box) = b.sizeX.toLong() * b.sizeZ
+        return saved.box.overlaps(box) && saved.box.overlapArea(box) * 2 >= minOf(area(saved.box), area(box))
     }
 
     /** Sends [marker] to everyone as a line of chat. Only called from the share screen, by a click. */

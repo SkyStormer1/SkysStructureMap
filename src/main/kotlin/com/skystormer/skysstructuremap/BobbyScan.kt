@@ -244,7 +244,7 @@ object BobbyScan {
         Tracker.followJoins(into)
         for (detection in all) detection.storedId?.let { id -> into[id]?.let { detection.storedId = it } }
         Tracker.relinkUndiscovered()
-        StructureStore.saveIfChanged()
+        StructureStore.saveIfChanged(now = true)
     }
 
     private const val PROGRESS_EVERY = 3000L

@@ -2,6 +2,7 @@ package com.skystormer.skysstructuremap
 
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /** Structures from other players' chat lines are checked before they are kept. */
@@ -28,6 +29,17 @@ class UntrustedTest {
     @Test
     fun aDimensionThatIsNotAnIdIsIgnored() {
         assertNull(StructureShare.readLine("<Steve> Desert Temple: 0 64 0 (no such place!) · box 0 0 0 to 10 10 10"))
+    }
+
+    @Test
+    fun aLineWithNoColonIsTurnedDownQuickly() {
+        // As long as one is still looked at, in each place it could begin.
+        val line = "a".repeat(200) + " " + "b ".repeat(100) + "· box " + "1 ".repeat(50)
+        StructureShare.readLine(line)
+        val started = System.nanoTime()
+        repeat(100) { assertNull(StructureShare.readLine(line)) }
+        val each = (System.nanoTime() - started) / 1e8
+        assertTrue(each < 5, "$each ms each")
     }
 
     @Test

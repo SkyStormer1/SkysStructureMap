@@ -3,8 +3,10 @@ package com.skystormer.skysstructuremap.api
 import com.skystormer.skysstructuremap.Addons
 import com.skystormer.skysstructuremap.Box
 import com.skystormer.skysstructuremap.Config
+import com.skystormer.skysstructuremap.Menus
 import com.skystormer.skysstructuremap.Piece
 import com.skystormer.skysstructuremap.Structure
+import com.skystormer.skysstructuremap.StructureShare
 import com.skystormer.skysstructuremap.StructureStore
 import com.skystormer.skysstructuremap.StructureType
 import com.skystormer.skysstructuremap.Tracker
@@ -140,9 +142,10 @@ object StructureMapApi {
     fun structure(id: String): ApiStructure? = StructureStore.byId(id)?.let(::toApi)
 
     /**
-     * Puts [structure] on the map as found, or replaces the one with its id. Saved within a few
-     * seconds. Answers false, and does nothing, for a kind this version does not know, a box no
-     * structure could have, or outside a world. One the player deleted is put back: ask [isDeleted] first to leave those alone.
+     * Puts [structure] on the map as found, or replaces the one with its id. Saved within half a
+     * minute. Answers false, and does nothing, for a kind this version does not know, a box no
+     * structure could have, a dimension that is not an id, an empty id, or outside a world. One the
+     * player deleted is put on the map all the same, and [isDeleted] still says so: ask that first to leave those alone.
      */
     @JvmStatic
     fun put(structure: ApiStructure): Boolean = put(structure, world = null)
@@ -158,10 +161,10 @@ object StructureMapApi {
     private fun put(structure: ApiStructure, world: String?): Boolean {
         if (!StructureStore.isOpen) return false
         val given = fromApi(structure) ?: return false
-        if (!given.box.isPossible()) return false
+        if (!given.box.isPossible() || !StructureShare.isDimension(given.dimension) || given.id.isBlank() || given.id == Menus.DELETED) return false
         val old = StructureStore.byId(given.id)
         // What this API does not pass on stays as it was: its world, and the player's own switch for its outline.
-        val s = if (old == null) given.copy(world = world) else given.copy(world = old.world, outlined = old.outlined)
+        val s = if (old == null) given.copy(world = world) else given.copy(world = old.world, outlined = old.outlined, unknown = old.unknown)
         StructureStore.put(s)
         if (s.world != Worlds.of(s.dimension)) return true
         // It may already be in view but not visited: it is the saved one now, as a paste does.
@@ -234,8 +237,8 @@ object StructureMapApi {
         val type = StructureType.byId(s.kind) ?: return null
         return Structure(
             s.id, type, s.dimension, s.box.toBox(), s.discovered, s.variant,
-            pieces = s.pieces.map { Piece(it.kind, it.box.toBox()) }, completed = s.completed,
-            centre = s.centre?.toBox(), start = s.startChunk,
+            pieces = s.pieces.map { Piece(it.kind, it.box.toBox()) }.filter { it.box.isPossible() }, completed = s.completed,
+            centre = s.centre?.toBox()?.takeIf { it.isPossible() }, start = s.startChunk,
         )
     }
 

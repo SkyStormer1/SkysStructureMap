@@ -1,10 +1,10 @@
 package com.skystormer.skysstructuremap
 
-import com.google.gson.GsonBuilder
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.google.gson.JsonPrimitive
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
 import net.minecraft.server.MinecraftServer
@@ -45,6 +45,8 @@ data class Structure(
     val start: Pair<Int, Int>? = null,
     /** Which of the server's worlds it is in, for one with several behind its address ([Worlds]); null for the main one. */
     val world: String? = null,
+    /** What the file says of it that this version does not know (saved by a newer one): written back as it was. */
+    val unknown: Map<String, JsonElement> = emptyMap(),
 ) {
     val name: String get() = type.displayName
 
@@ -69,8 +71,6 @@ fun waypointY(type: StructureType, box: Box): Int = if (Specs.of(type).waypointA
  */
 object StructureStore {
 
-    private val GSON = GsonBuilder().setPrettyPrinting().create()
-
     /** Set last of all when a world is opened: who sees it sees that world's lists. */
     @Volatile
     private var file: Path? = null
@@ -91,7 +91,16 @@ object StructureStore {
     var deleted: List<Structure> = emptyList()
         private set
 
+    /** Changed since it was last written. Set again by the writer when that fails, to be tried once more. */
+    @Volatile
     private var dirty = false
+
+    /** When it was last written, as [System.nanoTime]. */
+    private var savedAt = 0L
+
+    /** Whether the player has been told that this world's file cannot be saved. */
+    @Volatile
+    private var toldNotSaved = false
 
     /**
      * Entries in the file this version could not read (a kind from a newer version, a hand edit
@@ -171,6 +180,7 @@ object StructureStore {
             unread = Contents()
             Worlds.open(emptyMap())
             file = path
+            toldNotSaved = false
             val copy = try { backup("unreadable", saved = false) } catch (e: Exception) {
                 Log.error("Could not copy $path", e)
                 null
@@ -182,9 +192,16 @@ object StructureStore {
         }
         all = loaded.structures
         deleted = loaded.deleted
-        unread = Contents(unreadStructures = loaded.unreadStructures, unreadDeleted = loaded.unreadDeleted)
+        unread = Contents(unreadStructures = loaded.unreadStructures, unreadDeleted = loaded.unreadDeleted, version = loaded.version, unknown = loaded.unknown)
         Worlds.open(loaded.mains)
         file = path
+        dirty = false
+        toldNotSaved = false
+        savedAt = System.nanoTime()
+        if (loaded.version > VERSION) {
+            Log.warn("{} was saved by a newer version of this mod; what this one does not know is kept as it is", path)
+            try { backup("newer-version", saved = false) } catch (e: Exception) { Log.warn("Could not back it up: {}", e.toString()) }
+        }
         mergeDuplicates(joined ?: joinDuplicates(all))
         // Mineshafts saved in pieces before they could be joined, joined now, the file kept as it was first.
         if (joinedMineshafts(all, null, null).second.isNotEmpty()) {
@@ -197,10 +214,17 @@ object StructureStore {
     fun close() {
         opened++
         loading = false
-        saveNow()
+        saveIfChanged(now = true)
         Saves.flush()
+        // Could not be written: once more, before what was found is let go of.
+        if (dirty && file != null && !locked) {
+            saveNow()
+            Saves.flush()
+        }
+        dirty = false
         file = null
         worldName = null
+        lastDeleted = null
         all = emptyList()
         deleted = emptyList()
         unread = Contents()
@@ -273,7 +297,7 @@ object StructureStore {
         }
 
     /**
-     * Adds [structure], or replaces the one with its id. Saved within a few seconds. The lists are
+     * Adds [structure], or replaces the one with its id. Saved within half a minute ([saveIfChanged]). The lists are
      * new ones (the render thread reads the old), but the id index and the by-dimension lists are
      * brought along rather than made again from all 25,000.
      */
@@ -307,8 +331,9 @@ object StructureStore {
      * since taken back (a friend's, say). Seen again, it is found as any other.
      */
     fun drop(id: String) {
-        if (all.none { it.id == id }) return
-        all = all.filter { it.id != id }
+        val left = all.filter { it.id != id }
+        if (left.size == all.size) return
+        all = left
         dirty = true
     }
 
@@ -344,10 +369,17 @@ object StructureStore {
         dirty = true
     }
 
-    /** Called every few seconds: writes the file if anything changed. */
-    fun saveIfChanged() {
-        if (dirty) saveNow()
+    /**
+     * Called every few seconds: writes the file if anything changed, but no more than every
+     * [SAVE_EVERY], unless [now]. Exploring changes something all the time, and a server played for
+     * a while has a file of megabytes: written every five seconds it came to gigabytes an hour. What a crash
+     * loses is found again when you are back there.
+     */
+    fun saveIfChanged(now: Boolean = false) {
+        if (dirty && (now || System.nanoTime() - savedAt >= SAVE_EVERY)) saveNow()
     }
+
+    private const val SAVE_EVERY = 30_000_000_000L
 
     /**
      * Writes the file as it is now, on [Saves]' thread: the lists are replaced on each change, never
@@ -355,10 +387,22 @@ object StructureStore {
      */
     private fun saveNow() {
         dirty = false
+        savedAt = System.nanoTime()
         val path = file ?: return
         if (locked) return
-        val contents = Contents(all, deleted, unread.unreadStructures, unread.unreadDeleted, Worlds.mains.orEmpty())
-        Saves.later(path.toString()) { SafeFiles.writeString(path, write(contents)) }
+        val contents = Contents(all, deleted, unread.unreadStructures, unread.unreadDeleted, Worlds.mains.orEmpty(), unread.version, unread.unknown)
+        Saves.later(path.toString(), failed = { notSaved(path) }) { SafeFiles.writeString(path, write(contents)) }
+    }
+
+    /** The file at [path] could not be written: tried again at the next save, and said once. On [Saves]' thread. */
+    private fun notSaved(path: Path) {
+        if (file != path) return
+        dirty = true
+        if (toldNotSaved) return
+        toldNotSaved = true
+        Minecraft.getInstance()?.execute {
+            Menus.tell("Sky's Structure Map could not save your structures (see the log); it keeps trying. Is the disk full, or the file open somewhere?")
+        }
     }
 
     /** What a structures file holds: what was read, and the entries that could not be, as they were. */
@@ -369,22 +413,37 @@ object StructureStore {
         val unreadDeleted: List<JsonElement> = emptyList(),
         /** Which of the server's worlds is the main one, by dimension ([Worlds.mains]). */
         val mains: Map<String, String> = emptyMap(),
+        /** The version of the file's format, a newer one's kept as it is. */
+        val version: Int = VERSION,
+        /** What else the file holds, by name, that this version does not know: written back as it was. */
+        val unknown: Map<String, JsonElement> = emptyMap(),
     )
 
-    /** A structures file's text, with the entries that could not be read put back unchanged. */
-    fun write(contents: Contents): String {
-        val json = JsonObject()
-        json.addProperty("version", 1)
-        if (contents.mains.isNotEmpty()) json.add("main_worlds", JsonObject().also { o -> contents.mains.toSortedMap().forEach(o::addProperty) })
-        json.add("structures", JsonArray().also { a ->
-            contents.structures.forEach { a.add(toJson(it)) }
-            contents.unreadStructures.forEach(a::add)
-        })
-        if (contents.deleted.isNotEmpty() || contents.unreadDeleted.isNotEmpty()) json.add("deleted", JsonArray().also { a ->
-            contents.deleted.forEach { a.add(toJson(it)) }
-            contents.unreadDeleted.forEach(a::add)
-        })
-        return GSON.toJson(json)
+    private const val VERSION = 1
+
+    /**
+     * A structures file's text, with the entries that could not be read put back unchanged: each
+     * structure on a line of its own, to be read and edited by hand, yet a third as big as with a
+     * line for each number.
+     */
+    fun write(contents: Contents): String = buildString {
+        append("{\n\"version\": ").append(maxOf(contents.version, VERSION))
+        for ((name, value) in contents.unknown) append(",\n").append(JsonPrimitive(name)).append(": ").append(value)
+        if (contents.mains.isNotEmpty()) {
+            append(",\n\"main_worlds\": ").append(JsonObject().also { o -> contents.mains.toSortedMap().forEach(o::addProperty) })
+        }
+        fun list(name: String, structures: List<Structure>, unread: List<JsonElement>) {
+            append(",\n\"").append(name).append("\": [")
+            var first = true
+            for (entry in structures.asSequence().map(::toJson) + unread) {
+                append(if (first) "\n" else ",\n").append(entry)
+                first = false
+            }
+            append("\n]")
+        }
+        list("structures", contents.structures, contents.unreadStructures)
+        if (contents.deleted.isNotEmpty() || contents.unreadDeleted.isNotEmpty()) list("deleted", contents.deleted, contents.unreadDeleted)
+        append("\n}\n")
     }
 
     /**
@@ -417,7 +476,9 @@ object StructureStore {
         val deleted = list("deleted") ?: return null
         val mains = json.get("main_worlds")?.takeIf { it.isJsonObject }?.asJsonObject?.entrySet().orEmpty()
             .filter { it.value.isJsonPrimitive }.associate { it.key to it.value.asString }
-        return Contents(structures.first, deleted.first, structures.second, deleted.second, mains)
+        val version = json.get("version")?.let { runCatching { it.asInt }.getOrNull() } ?: VERSION
+        val unknown = json.entrySet().filter { it.key !in KNOWN }.associate { it.key to it.value }
+        return Contents(structures.first, deleted.first, structures.second, deleted.second, mains, version, unknown)
     }
 
     /**
@@ -439,8 +500,24 @@ object StructureStore {
         Files.createDirectories(target.parent)
         Files.copy(path, target, StandardCopyOption.REPLACE_EXISTING)
         Log.info("Backed up {} structure(s) to {}", all.size, target)
+        if (label in THINNED) thin(target.parent, name, WorldFiles.safe(label))
         return target
     }
+
+    /** Lets go of all but the newest [BACKUPS_KEPT] copies of [name]'s file made for [label]: each is as big as the file. */
+    private fun thin(folder: Path, name: String, label: String) {
+        try {
+            val copy = Regex(Regex.escape(name) + """_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d_""" + Regex.escape(label) + """\.json""")
+            val copies = Files.list(folder).use { all -> all.filter { copy.matches(it.name) }.toList() }.sortedByDescending { it.name }
+            for (old in copies.drop(BACKUPS_KEPT)) Files.delete(old)
+        } catch (e: Exception) {
+            Log.warn("Could not thin out the backups: {}", e.toString())
+        }
+    }
+
+    /** The copies made as a matter of course; one of a file that could not be read is never thrown away. */
+    private val THINNED = setOf("before-bobby-scan", "before-joining-mineshafts")
+    private const val BACKUPS_KEPT = 10
 
     /** The server address as typed in the server list, or the single-player world's folder. */
     fun worldOf(minecraft: Minecraft): Pair<String, String>? {
@@ -649,12 +726,12 @@ object StructureStore {
         }
     }
 
-    /** Whether [type] at [box] in [dimension] is one you deleted. */
     /** Whether two saved structures are one saved twice: the same kind with boxes that are one ([Specs.sameStructure]), and not certainly two. */
     fun sameSaved(a: Structure, b: Structure): Boolean =
         a.type == b.type && a.dimension == b.dimension && a.world == b.world && Specs.sameStructure(a.type, a.box, b.box) &&
             !twoFortresses(a, b) && !twoCentres(a.centre, b.centre) && !twoMineshafts(a, b)
 
+    /** Whether [type] at [box] in [dimension] is one you deleted. */
     fun isDeleted(type: StructureType, dimension: String, box: Box, world: String? = Worlds.of(dimension)): Boolean =
         deleted.any { it.type == type && it.dimension == dimension && it.world == world && Specs.sameStructure(type, it.box, box) }
 
@@ -730,6 +807,7 @@ object StructureStore {
                 })
             }
         })
+        for ((name, value) in structure.unknown) add(name, value)
     }
 
     private fun fromJson(json: JsonObject): Structure {
@@ -747,13 +825,19 @@ object StructureStore {
             completed = json.get("completed")?.asBoolean ?: false,
             // Only a help in telling cities apart: one that cannot be read is left out, not the city.
             centre = runCatching { json.getAsJsonArray("centre")?.map { it.asInt }?.takeIf { it.size == 6 } }.getOrNull()
-                ?.let { Box(it[0], it[1], it[2], it[3], it[4], it[5]) },
+                ?.let { Box(it[0], it[1], it[2], it[3], it[4], it[5]) }?.takeIf { it.isPossible() },
             start = runCatching { json.getAsJsonArray("start")?.map { it.asInt }?.takeIf { it.size == 2 } }.getOrNull()?.let { it[0] to it[1] },
             pieces = json.getAsJsonArray("pieces")?.mapNotNull { element ->
                 val p = element.asJsonObject
                 val pb = p.getAsJsonArray("box")?.map { it.asInt }?.takeIf { it.size == 6 } ?: return@mapNotNull null
-                Piece(p.get("kind")?.asString ?: return@mapNotNull null, Box(pb[0], pb[1], pb[2], pb[3], pb[4], pb[5]))
+                val at = Box(pb[0], pb[1], pb[2], pb[3], pb[4], pb[5]).takeIf { it.isPossible() } ?: return@mapNotNull null
+                Piece(p.get("kind")?.asString ?: return@mapNotNull null, at)
             } ?: emptyList(),
+            unknown = json.entrySet().filter { it.key !in KNOWN_OF_ONE }.associate { it.key to it.value },
         )
     }
+
+    /** What this version knows of a file, and of a structure in it; the rest is kept as it is. */
+    private val KNOWN = setOf("version", "main_worlds", "structures", "deleted")
+    private val KNOWN_OF_ONE = setOf("id", "type", "dimension", "box", "discovered", "world", "variant", "outlined", "completed", "centre", "start", "pieces")
 }

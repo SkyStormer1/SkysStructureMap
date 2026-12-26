@@ -19,13 +19,14 @@ object Saves {
     /** The last write asked for, waited on by [flush]. */
     @Volatile private var last: Future<*>? = null
 
-    /** Runs [write] on the writer, after everything asked before it. A failure is logged as [what]. */
-    fun later(what: String, write: () -> Unit) {
+    /** Runs [write] on the writer, after everything asked before it. A failure is logged as [what], and [failed] told of it there. */
+    fun later(what: String, failed: () -> Unit = {}, write: () -> Unit) {
         last = writer.submit {
             try {
                 write()
             } catch (e: Exception) {
                 Log.error("Could not save $what", e)
+                failed()
             }
         }
     }

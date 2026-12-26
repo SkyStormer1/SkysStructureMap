@@ -2,6 +2,7 @@ package com.skystormer.skysstructuremap
 
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonArray
+import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import net.fabricmc.loader.api.FabricLoader
@@ -38,13 +39,14 @@ object Config {
 
     /** The biggest the map panels may be made, before the letters look too blocky. */
     var panelMaxScale = 2f
-    /** Off unless turned on in the legend: the icons are usually enough. */
+
     /** Everything this mod draws, off in one switch: icons, outlines and spawn boxes. */
     var show = true
 
     /** Structures marked as completed are left off the maps. */
     var hideCompleted = false
 
+    /** Off unless turned on in the legend: the icons are usually enough. */
     var outlines = false
 
     /** Also show structures recognised nearby that you have not discovered yet, faintly. */
@@ -138,10 +140,14 @@ object Config {
         save()
     }
 
+    /** Settings this version does not know (a newer one's), written back as they were. */
+    private var unknown: Map<String, JsonElement> = emptyMap()
+
     fun load() {
         try {
             if (!Files.exists(path)) return save()
             val json = Files.newBufferedReader(path).use { JsonParser.parseReader(it) }.asJsonObject
+            unknown = json.entrySet().associate { it.key to it.value }
             val known = json.getAsJsonArray("kinds")?.map { it.asString }
             json.getAsJsonArray("shown")?.let { array -> shown = array.mapNotNull { StructureType.byId(it.asString) }.toSet() + StructureType.newTo(known) }
             json.getAsJsonArray("hiddenByHide")?.let { array -> hiddenByHide = array.mapNotNull { StructureType.byId(it.asString) }.toSet() }
@@ -170,6 +176,8 @@ object Config {
             discoverDistance = (json.get("discoverDistance")?.asInt ?: discoverDistance).coerceAtLeast(DISCOVER_ALL)
         } catch (e: Exception) {
             Log.error("Could not read $path; using the defaults", e)
+            // The next change of a setting saves over it.
+            SafeFiles.keepUnreadable(path)
         }
     }
 
@@ -202,6 +210,7 @@ object Config {
             json.addProperty("discoverDistance", discoverDistance)
             json.addProperty("privateShareCommand", privateShareCommand)
             json.addProperty("bobbyCoverage", bobbyCoverage)
+            for ((name, value) in unknown) if (!json.has(name)) json.add(name, value)
             SafeFiles.writeString(path, GSON.toJson(json))
         } catch (e: Exception) {
             Log.error("Could not save $path", e)

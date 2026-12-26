@@ -83,6 +83,55 @@ class ApiTest {
         assertEquals(2, StructureMapApi.version)
     }
 
+    /** What each gives back: an add-on built against another return type would fail at run time too. */
+    @Test
+    fun whatTheyGiveBackStaysTheSame() {
+        val gives = listOf(StructureMapApi::class.java, ApiStructure::class.java).flatMap { c ->
+            c.declaredMethods.filter { java.lang.reflect.Modifier.isPublic(it.modifiers) && !it.isSynthetic }
+                .map { m -> "${c.simpleName}.${m.name}(${m.parameterCount}) ${m.returnType.simpleName}" }
+        }.toSet()
+        val wanted = listOf(
+            "StructureMapApi.getVersion(0) int", "StructureMapApi.getWorldKey(0) String", "StructureMapApi.getPlaceKey(0) String",
+            "StructureMapApi.getWorldFolder(0) Path", "StructureMapApi.getShowing(0) boolean", "StructureMapApi.kinds(0) List",
+            "StructureMapApi.kind(1) ApiKind", "StructureMapApi.isSent(1) boolean", "StructureMapApi.isReceived(1) boolean",
+            "StructureMapApi.sharesStructures(0) void", "StructureMapApi.structures(0) List", "StructureMapApi.structures(1) List",
+            "StructureMapApi.structuresIn(1) List", "StructureMapApi.structuresIn(2) List", "StructureMapApi.structure(1) ApiStructure",
+            "StructureMapApi.put(1) boolean", "StructureMapApi.put(2) boolean", "StructureMapApi.remove(1) void",
+            "StructureMapApi.isDeleted(3) boolean", "StructureMapApi.isDeleted(4) boolean", "StructureMapApi.isSame(2) boolean",
+            "StructureMapApi.addHider(1) void", "StructureMapApi.hidingChanged(0) void",
+            "ApiStructure.getId(0) String", "ApiStructure.getKind(0) String", "ApiStructure.getDimension(0) String", "ApiStructure.getBox(0) ApiBox",
+            "ApiStructure.getDiscovered(0) long", "ApiStructure.getVariant(0) String", "ApiStructure.getCompleted(0) boolean",
+            "ApiStructure.getPieces(0) List", "ApiStructure.getCentre(0) ApiBox", "ApiStructure.getStartChunk(0) Pair", "ApiStructure.withCompleted(1) ApiStructure",
+        )
+        assertEquals(emptyList<String>(), wanted.filter { it !in gives })
+        // The one Kotlin add-ons call when they leave values out: the same values, which are left out, and a mark.
+        assertTrue(ApiStructure::class.java.declaredConstructors.any { c ->
+            c.isSynthetic && c.parameterTypes.map { it.simpleName } ==
+                listOf("String", "String", "String", "ApiBox", "long", "String", "boolean", "List", "ApiBox", "Pair", "int", "DefaultConstructorMarker")
+        })
+    }
+
+    @Test
+    fun whatNoStructureCouldBeIsTurnedDown(@org.junit.jupiter.api.io.TempDir folder: java.nio.file.Path) {
+        StructureStore.openAt(folder.resolve("server.json"), "server")
+        try {
+            val box = ApiBox(0, 60, 0, 10, 70, 10)
+            fun put(id: String = "x", dimension: String = OVERWORLD, box: ApiBox = ApiBox(0, 60, 0, 10, 70, 10)) =
+                StructureMapApi.put(ApiStructure(id, "igloo", dimension, box, 1L))
+            assertFalse(put(id = ""))
+            assertFalse(put(id = "deleted"), "what this mod marks a deleted one with")
+            assertFalse(put(dimension = "no such place!"))
+            assertFalse(put(box = ApiBox(0, 0, 0, 2_000_000_000, 10, 10)))
+            assertTrue(put())
+            val huge = ApiBox(-2_000_000_000, 0, 0, 2_000_000_000, 10, 10)
+            assertTrue(StructureMapApi.put(ApiStructure("f", "fortress", NETHER, box, 1L, pieces = listOf(ApiPiece("nebcr", box), ApiPiece("nebs", huge)), centre = huge)))
+            assertEquals(listOf(ApiPiece("nebcr", box)), StructureMapApi.structure("f")!!.pieces)
+            assertNull(StructureMapApi.structure("f")!!.centre)
+        } finally {
+            StructureStore.close()
+        }
+    }
+
     @Test
     fun kindsAreTheModsOwnByTheirIds() {
         assertEquals(StructureType.entries.map { it.id }, StructureMapApi.kinds().map { it.id })

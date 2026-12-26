@@ -110,8 +110,12 @@ object Menus {
     private fun markDiscovered(marker: Marker) {
         val detection = marker.detection ?: return
         if (!StructureStore.isOpen) return say("Not in a world")
-        val structure = Structure(UUID.randomUUID().toString(), marker.type, marker.dimension, marker.box, System.currentTimeMillis(), detection.variant, pieces = detection.pieces,
-            world = Worlds.of(marker.dimension))
+        // Discovered by itself, or deleted, while the menu was open.
+        if (detection.storedId != null) return say("That ${marker.name} is known already")
+        // As one walked up to is saved: a mineshaft's corridors only tell its group's mineshafts apart.
+        val structure = Structure(UUID.randomUUID().toString(), marker.type, marker.dimension, marker.box, System.currentTimeMillis(), detection.variant,
+            pieces = if (marker.type == StructureType.MINESHAFT) emptyList() else detection.pieces,
+            centre = detection.centre, start = detection.start, world = Worlds.of(marker.dimension))
         StructureStore.put(structure)
         detection.storedId = structure.id
         Log.info("Marked {} #{} as discovered by hand", marker.type.id, detection.id)
@@ -145,7 +149,6 @@ object Menus {
         Minecraft.getInstance().gui.setScreen(screen)
     }
 
-    /** A message on the action bar, which only this client sees. */
     /** Says what was deleted, with a button to put it back, for a delete by accident. */
     private fun sayWithUndo(structure: Structure) {
         Minecraft.getInstance().player?.sendSystemMessage(
