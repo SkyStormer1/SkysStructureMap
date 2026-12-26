@@ -42,7 +42,7 @@ object Outlines {
             }
             if (markers.isEmpty() && !BobbyCoverage.shown && GhastPilot.route == null) return
             val buffer = XaeroLib.INSTANCE.client.bufferProvider.getBuffer(CustomRenderTypes.MAP_COLOR_OVERLAY)
-            BobbyCoverage.drawWorldMap(dimension, buffer, matrix, originX, originZ)
+            BobbyCoverage.drawWorldMap(dimension, buffer, matrix, originX, originZ, area)
             val half = (LINE_WIDTH * blocksPerUnit / 2).toDouble()
             GhastPilot.drawWorldMap(dimension, buffer, matrix, originX, originZ, half)
             if (markers.isEmpty()) return

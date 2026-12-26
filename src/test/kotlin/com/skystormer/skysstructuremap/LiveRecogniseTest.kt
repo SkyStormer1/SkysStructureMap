@@ -292,6 +292,21 @@ class LiveRecogniseTest {
     }
 
     @Test
+    fun whatAScanFoundIsSavedAPartAtATime() {
+        val found = (0 until 20).map { i -> Detection(i, StructureType.END_GATEWAY, END).also { it.box = Box(i * 500, 60, 0, i * 500 + 2, 64, 2) } }
+        val counted = HashMap<Tracker.Taken, Int>()
+        val taking = BobbyScan.Taking(found) { _, taken -> counted.merge(taken, 1, Int::plus) }
+        var ticks = 1
+        while (!taking.more(System.nanoTime())) ticks++
+        assertEquals(20, ticks, "one at a time when there is no time at all")
+        assertEquals(mapOf(Tracker.Taken.NEW to 20), counted)
+        assertEquals(20, StructureStore.all.size)
+        BobbyScan.saveFound(found.map { d -> Detection(d.id, d.type, d.dimension).also { it.box = d.box } }) { _, taken -> counted.merge(taken, 1, Int::plus) }
+        assertEquals(20, counted[Tracker.Taken.KNOWN])
+        assertEquals(20, StructureStore.all.size)
+    }
+
+    @Test
     fun aSavedWreckIsNotMatchedAgain() {
         val world = World(design(ShipwreckFit, "with_mast", 160, 50, 160), Blocks.WATER, "ocean")
         val d = live(world, StructureType.SHIPWRECK)

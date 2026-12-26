@@ -111,7 +111,8 @@ copy of Minecraft:
   as discovered straight away. Structures you already have are kept, and ones you deleted stay deleted. Your saved
   structures are backed up to `config/skysstructuremap/backups/` first. The scan runs in the background while you
   play, and `/skysstructuremap bobby stop` stops it. Chunks Bobby saved in an older Minecraft version are skipped:
-  run Bobby's `/bobby upgrade`, then scan again.
+  run Bobby's `/bobby upgrade`, then scan again. Of a server that was reset, only the world you are in now is scanned;
+  `/skysstructuremap bobby newest` scans the newest Bobby has when it has none of this one.
 - **Show Bobby's saved chunks on the map**, in the settings (or `/skysstructuremap bobby overlay`), only there when
   Bobby is installed: tints every chunk Bobby has saved on the world map and the minimap, so anywhere without the tint
   is somewhere a scan cannot look. Pointing at a chunk on the world map says when Bobby saved it. Bobby only writes a
@@ -120,7 +121,8 @@ copy of Minecraft:
   the border that Bobby has not saved yet, so Bobby saves them for a scan. `/skysstructuremap ghast plan` works out the
   route and draws it on the world map, `/skysstructuremap ghast` flies it, `/skysstructuremap ghast stop` stops it, and
   `/skysstructuremap ghast clear` takes the route off the map. It lets go as soon as you press back, right or sneak, get
-  off, or take damage, and carries on if you are disconnected and rejoin within an hour. On a horse it rides the
+  off, or take damage. If you are disconnected while it flies, it asks whether to carry on when you rejoin within an
+  hour and are back on the ghast. On a horse it rides the
   Nether's roof instead. If the server keeps you inside a round border the game does not know of, set it with
   `/skysstructuremap ghast border <radius> [<x> <z>]`, its centre and radius as the server's map shows them (round the
   middle of the game's border unless told where). It says how far inside the border you stand, the route keeps 8

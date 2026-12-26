@@ -111,6 +111,10 @@ object StructureMapClient : ClientModInitializer {
                             BobbyScan.stop()
                             1
                         })
+                        .then(ClientCommands.literal("newest").executes {
+                            BobbyScan.start(newest = true)
+                            1
+                        })
                         .apply {
                             // Only with Bobby installed: it shows Bobby's saved chunks as you play.
                             if (BobbyCoverage.available) then(ClientCommands.literal("overlay").executes {
@@ -124,7 +128,7 @@ object StructureMapClient : ClientModInitializer {
                             .executes { Menus.tell(GhastPilot.start()); 1 }
                             .then(ClientCommands.literal("plan").executes { Menus.tell(GhastPilot.plan()); 1 })
                             .then(ClientCommands.literal("clear").executes { GhastPilot.clear(); Menus.tell("Ghast route taken off the map"); 1 })
-                            .then(ClientCommands.literal("stop").executes { GhastPilot.stop("Ghast autopilot off"); 1 })
+                            .then(ClientCommands.literal("stop").executes { GhastPilot.stopAll(); 1 })
                             .then(ClientCommands.literal("border")
                                 .executes { context -> Menus.tell(RoundBorders.describe(dimensionId(context.source.level))); 1 }
                                 .then(ClientCommands.literal("off").executes { context -> Menus.tell(RoundBorders.clear(dimensionId(context.source.level))); 1 })

@@ -19,10 +19,16 @@ object BobbyScan {
     @Volatile
     private var running: Job? = null
 
+    /** The scan still being saved and told of, though it may have been stopped; null once you have left. Main thread. */
+    private var ending: Job? = null
+
     val isRunning: Boolean get() = running != null
 
-    /** Starts a scan of this server's Bobby cache, or says why it cannot. Main thread only. */
-    fun start() {
+    /**
+     * Starts a scan of this server's Bobby cache, or says why it cannot. [newest]: of the newest world
+     * Bobby has, though it is not the one you are in ([BobbyCache.locate]). Main thread only.
+     */
+    fun start(newest: Boolean = false) {
         val minecraft = Minecraft.getInstance()
         val level = minecraft.level
         if (level == null || minecraft.player == null) return Menus.tell("Join a world first")
@@ -30,7 +36,7 @@ object BobbyScan {
         if (!StructureStore.isOpen) return Menus.tell("No structures file is open for this world, so nothing could be saved")
         if (running != null) return Menus.tell("Already scanning Bobby's cache; /${StructureShare.COMMAND} bobby stop stops it")
         val found = try {
-            BobbyCache.locate(minecraft, level).getOrThrow()
+            BobbyCache.locate(minecraft, level, newest).getOrThrow()
         } catch (e: BobbyCache.Missing) {
             return Menus.tell(e.message ?: "No Bobby cache found")
         } catch (e: Exception) {
@@ -55,6 +61,7 @@ object BobbyScan {
             "You can keep playing; /${StructureShare.COMMAND} bobby stop stops it.")
         val job = Job(found, reader, StructureStore.worldName)
         running = job
+        ending = job
         Thread({ job.run() }, "Sky's Structure Map Bobby scan").apply {
             isDaemon = true
             priority = Thread.MIN_PRIORITY
@@ -65,6 +72,7 @@ object BobbyScan {
     /** Stops a scan; what it had already saved stays. */
     fun stop(quietly: Boolean = false) {
         val job = running
+        if (quietly) ending = null
         if (job == null) {
             if (!quietly) Menus.tell("Not scanning Bobby's cache")
             return
@@ -78,6 +86,10 @@ object BobbyScan {
 
         @Volatile
         var stopped = false
+
+        /** It broke off: what it had found by then is saved all the same. */
+        @Volatile
+        private var failed = false
 
         // Counted on the main thread only.
         val new = EnumMap<StructureType, Int>(StructureType::class.java)
@@ -99,11 +111,11 @@ object BobbyScan {
             } catch (e: Throwable) {
                 Log.error("The scan of Bobby's cache failed", e)
                 onMain { Menus.tell("The scan of Bobby's cache failed: $e (see the log)") }
-                stopped = true
+                failed = true
             }
             val seconds = (System.currentTimeMillis() - started) / 1000
             Log.info("Bobby scan: {} chunks in {} s, {} unreadable, {} from another version", chunks, seconds, unreadable, reader.otherVersion)
-            onMain { finish(seconds) }
+            onMain { read = seconds }
         }
 
         /** One dimension: every chunk read for signature blocks, then each group matched and handed over. */
@@ -112,30 +124,53 @@ object BobbyScan {
             onMain { takeIn(recognised) }
         }
 
-        /** Saves what was recognised. Main thread. */
+        /** Hands what was recognised over to be saved, a little each tick ([tick]). Main thread. */
         private fun takeIn(recognised: List<Detection>) {
-            if (stopped) return
-            if (!StructureStore.isOpen || StructureStore.worldName != world) {
-                Log.warn("Left {} during the Bobby scan; its finds were not saved", world)
-                stopped = true
-                return
-            }
-            saveFound(recognised) { detection, taken ->
+            if (!here()) return
+            taking.add(Taking(recognised) { detection, taken ->
                 when (taken) {
                     Tracker.Taken.NEW -> new.merge(detection.type, 1, Int::plus)
                     Tracker.Taken.KNOWN -> known++
                     Tracker.Taken.DELETED -> deleted++
                     Tracker.Taken.NOT_ONE -> {}
                 }
+            })
+        }
+
+        /** Whether this is still the world scanned; else the scan is over. */
+        private fun here(): Boolean {
+            if (stopped) return false
+            if (StructureStore.isOpen && StructureStore.worldName == world) return true
+            Log.warn("Left {} during the Bobby scan; its finds were not saved", world)
+            stopped = true
+            return false
+        }
+
+        private val taking = ArrayDeque<Taking>()
+
+        /** How long it took, once every dimension has been read. */
+        private var read: Long? = null
+
+        /** Each tick: goes on saving what was found. Main thread. */
+        fun tick() {
+            val until = System.nanoTime() + TAKE_NANOS
+            while (taking.isNotEmpty() && here()) {
+                if (!taking.first().more(until)) return
+                taking.removeFirst()
+            }
+            read?.let {
+                read = null
+                finish(it)
             }
         }
 
         private fun finish(seconds: Long) {
             if (running === this) running = null
+            if (ending === this) ending = null
             val total = new.values.sum()
             val kinds = new.entries.joinToString(", ") { (type, n) -> "$n ${if (n == 1) type.displayName else type.plural}" }
             Menus.tell(
-                (if (stopped) "Stopped the scan of Bobby's cache after $chunks chunks. " else "Scanned $chunks chunks from Bobby's cache in ${seconds}s. ") +
+                (if (stopped || failed) "Stopped the scan of Bobby's cache after $chunks chunks. " else "Scanned $chunks chunks from Bobby's cache in ${seconds}s. ") +
                     (if (total == 0) "No new structures found" else "Discovered $total new: $kinds") +
                     (if (known > 0) "; $known you already had" else "") +
                     (if (deleted > 0) "; $deleted you had deleted, left deleted" else "") + "."
@@ -231,21 +266,46 @@ object BobbyScan {
      * deleted ([Tracker.takeIn]); [taken] hears what became of each. Main thread in the game.
      */
     fun saveFound(recognised: List<Detection>, taken: (Detection, Tracker.Taken) -> Unit = { _, _ -> }) {
-        // A fortress group holding more than one fortress is saved as one for each.
-        val all = recognised.flatMap { it.parts.ifEmpty { listOf(it) } }
-        Tracker.joining = false
-        try {
-            for (detection in all) taken(detection, Tracker.takeIn(detection))
-        } finally {
-            Tracker.joining = true
-        }
-        // Mineshafts saved in pieces joined once, now all are in ([StructureStore.joinedMineshafts]).
-        val into = StructureStore.joinMineshafts()
-        Tracker.followJoins(into)
-        for (detection in all) detection.storedId?.let { id -> into[id]?.let { detection.storedId = it } }
-        Tracker.relinkUndiscovered()
-        StructureStore.saveIfChanged(now = true)
+        Taking(recognised, taken).more(Long.MAX_VALUE)
     }
 
+    /**
+     * [saveFound] a part at a time: each is compared with all that is saved, and a whole dimension at
+     * once held the game up.
+     */
+    class Taking(recognised: List<Detection>, private val taken: (Detection, Tracker.Taken) -> Unit) {
+        // A fortress group holding more than one fortress is saved as one for each.
+        private val all = recognised.flatMap { it.parts.ifEmpty { listOf(it) } }
+        private var next = 0
+
+        /** Goes on until [until] (as [System.nanoTime]); true once all are saved. */
+        fun more(until: Long): Boolean {
+            Tracker.joining = false
+            try {
+                while (next < all.size) {
+                    val detection = all[next++]
+                    taken(detection, Tracker.takeIn(detection))
+                    if (System.nanoTime() > until && next < all.size) return false
+                }
+            } finally {
+                Tracker.joining = true
+            }
+            // Mineshafts saved in pieces joined once, now all are in ([StructureStore.joinedMineshafts]).
+            val into = StructureStore.joinMineshafts()
+            Tracker.followJoins(into)
+            for (detection in all) detection.storedId?.let { id -> into[id]?.let { detection.storedId = it } }
+            Tracker.relinkUndiscovered()
+            StructureStore.saveIfChanged(now = true)
+            return true
+        }
+    }
+
+    /** Each tick. Main thread. */
+    fun tick() {
+        ending?.tick()
+    }
+
+    /** How long a tick may spend saving what was found. */
+    private const val TAKE_NANOS = 4_000_000L
     private const val PROGRESS_EVERY = 3000L
 }

@@ -3,6 +3,7 @@ package com.skystormer.skysstructuremap
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
+import net.minecraft.util.Mth
 import xaero.lib.client.graphics.XaeroBufferProvider
 import xaero.lib.client.gui.widget.Tooltip
 import xaero.map.WorldMapSession
@@ -55,8 +56,8 @@ data class Area(val minX: Int, val minZ: Int, val maxX: Int, val maxZ: Int) {
          * to a whole [STEP] so a map moved a little is still the same area ([OnScreen]).
          */
         fun around(x: Double, z: Double, halfWidth: Double, halfHeight: Double): Area = Area(
-            Math.floorDiv((x - halfWidth).toInt(), STEP) * STEP, Math.floorDiv((z - halfHeight).toInt(), STEP) * STEP,
-            (Math.floorDiv((x + halfWidth).toInt(), STEP) + 1) * STEP, (Math.floorDiv((z + halfHeight).toInt(), STEP) + 1) * STEP,
+            Math.floorDiv(Mth.floor(x - halfWidth), STEP) * STEP, Math.floorDiv(Mth.floor(z - halfHeight), STEP) * STEP,
+            (Math.floorDiv(Mth.floor(x + halfWidth), STEP) + 1) * STEP, (Math.floorDiv(Mth.floor(z + halfHeight), STEP) + 1) * STEP,
         )
 
         private const val STEP = 64
