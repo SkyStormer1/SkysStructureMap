@@ -245,8 +245,8 @@ object StructureStore {
     fun stop() {
         close()
         for (i in 1..STOP_TRIES) {
-            saveLeft()
-            Saves.flush()
+            // Waited for: the thread that writes does not keep the game from closing.
+            try { saveLeft()?.get() } catch (e: Exception) { Log.error("Could not save what was left", e) }
             if (left.isEmpty()) return
             if (i < STOP_TRIES) Thread.sleep(STOP_WAIT)
         }
@@ -254,9 +254,9 @@ object StructureStore {
     }
 
     /** Tries again, on [Saves]' thread, to save what could not be of worlds left since. */
-    private fun saveLeft() {
+    private fun saveLeft(): java.util.concurrent.Future<*>? {
         leftTriedAt = System.nanoTime()
-        if (left.isNotEmpty()) Saves.read { left.keys.toList().forEach(::unsaved) }
+        return if (left.isEmpty()) null else Saves.read { left.keys.toList().forEach(::unsaved) }
     }
 
     /** What is still not saved of the world at [path], left before, tried once more here; null when its file has everything. On [Saves]' thread. */

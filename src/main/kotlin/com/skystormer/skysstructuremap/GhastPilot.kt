@@ -205,6 +205,14 @@ object GhastPilot {
         route = null
     }
 
+    /** Another world of the server: a route keeps to the border of the one it was planned in, so it is let go of. */
+    fun worldChanged() {
+        if (route == null && !active && !planning) return
+        stop(if (active) "This is another world of the server now: autopilot off" else null)
+        dropPlan()
+        route = null
+    }
+
     /** The server it was flying on when you were disconnected, to carry on there; null when it was not flying. */
     private var resumeOn: String? = null
     private var resumeUntil = 0L

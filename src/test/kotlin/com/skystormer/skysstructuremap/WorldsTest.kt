@@ -230,6 +230,13 @@ class WorldsTest {
     }
 
     @Test
+    fun aBorderWithoutStructuresYetComesAlong(@TempDir folder: Path) {
+        Files.writeString(folder.resolve("singleplayer-Castle.borders.json"), "borders")
+        WorldFiles.takeOver(folder, WorldFiles.ofSave("New World"), "singleplayer-Castle", listOf("New World"))
+        assertEquals(listOf("${WorldFiles.ofSave("New World")}.borders.json"), files(folder))
+    }
+
+    @Test
     fun aWorldWhoseNameGoesOnAfterADotKeepsItsFile(@TempDir folder: Path) {
         // Both as they were named by the list, their folders called something else.
         Files.writeString(folder.resolve("singleplayer-Test.json"), "mine")

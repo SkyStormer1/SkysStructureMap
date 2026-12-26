@@ -31,11 +31,12 @@ object WorldFiles {
      */
     fun takeOver(folder: Path, key: String, before: String, saves: List<String>) {
         val old = folder.resolve("$before.json")
-        if (key == before || Files.exists(folder.resolve("$key.json")) || !Files.exists(old)) return
+        if (key == before || Files.exists(folder.resolve("$key.json")) || !Files.isDirectory(folder)) return
         // By their folders with and without the digits: a world called as another's folder never gets that one's.
         val others = saves.filter { ofSave(it) != key }.flatMap { listOf(ofSave(it), ofSaveBefore(it)) }
+        // (Without structures yet there can still be a border.)
         if (before in others || ENDS_BESIDE.replace(before, "").let { it != before && it in others }) {
-            Log.info("{} stays with the world whose folder has that name; this one starts its own, {}.json", old, key)
+            if (Files.exists(old)) Log.info("{} stays with the world whose folder has that name; this one starts its own, {}.json", old, key)
             return
         }
         // What this mod keeps beside it goes along. Not all that starts the same: `Test.21.json` is a world's called Test.21.
@@ -43,6 +44,7 @@ object WorldFiles {
         val files = Files.list(folder).use { all ->
             all.filter { Files.isRegularFile(it) && (it == old || BESIDE.matchesAt(it.name.removePrefix(before), 0) && it.name.startsWith("$before.") && longer.none { other -> it.name.startsWith("$other.") }) }.toList()
         }
+        if (files.isEmpty()) return
         // The structures last: until they are there, this is tried again.
         for (file in files.sortedBy { it == old }) {
             val to = folder.resolve(key + file.name.removePrefix(before))

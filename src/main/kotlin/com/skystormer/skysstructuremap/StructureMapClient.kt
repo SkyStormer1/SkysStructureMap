@@ -95,6 +95,7 @@ object StructureMapClient : ClientModInitializer {
         val player = client.player ?: return
         Log.info("This is another world of the server now ({}); looking at what is in sight again", Worlds.of(dimensionId(level)) ?: "the main one")
         BobbyScan.stop(quietly = true)
+        GhastPilot.worldChanged()
         ChunkScanner.lookAgain(level, player.blockPosition())
     }
 
