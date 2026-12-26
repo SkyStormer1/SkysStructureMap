@@ -43,7 +43,11 @@ object WorldFiles {
             all.filter { Files.isRegularFile(it) && (it == old || it.name.startsWith("$before.") && longer.none { other -> it.name.startsWith("$other.") }) }.toList()
         }
         // The structures last: until they are there, this is tried again.
-        for (file in files.sortedBy { it == old }) Files.move(file, folder.resolve(key + file.name.removePrefix(before)))
+        for (file in files.sortedBy { it == old }) {
+            val to = folder.resolve(key + file.name.removePrefix(before))
+            // One kept beside it that is there already must not keep the structures from coming.
+            if (file == old || !Files.exists(to)) Files.move(file, to)
+        }
         Log.info("Took over {} file(s) kept as {} for this world, now {}", files.size, before, key)
     }
 
