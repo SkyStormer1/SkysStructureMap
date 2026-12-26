@@ -93,6 +93,30 @@ class StoreTest {
     }
 
     @Test
+    fun whatCouldNotBeSavedOnLeavingIsKeptAndSavedLater(@TempDir folder: Path) {
+        val file = folder.resolve("server.json")
+        StructureStore.openAt(file, "server")
+        StructureStore.put(hut)
+        StructureStore.close()
+        // A folder where the new contents are written first: every save fails until it is gone.
+        val block = Files.createDirectory(folder.resolve("server.json.tmp"))
+        fun saved() = StructureStore.parse(Files.readString(file))!!.structures.single().completed
+        StructureStore.openAt(file, "server")
+        StructureStore.put(hut.copy(completed = true))
+        StructureStore.close()
+        assertFalse(saved())
+        StructureStore.openAt(folder.resolve("other.json"), "other")
+        assertEquals(0, StructureStore.all.size, "it stays with its own world")
+        StructureStore.close()
+        StructureStore.openAt(file, "server")
+        assertTrue(StructureStore.all.single().completed, "not the older one in the file")
+        StructureStore.close()
+        Files.delete(block)
+        StructureStore.stop()
+        assertTrue(saved(), "saved as the game closes")
+    }
+
+    @Test
     fun aGoodFileIsOpenedSavedAndReadAgain(@TempDir folder: Path) {
         val file = folder.resolve("server.json")
         StructureStore.openAt(file, "server")

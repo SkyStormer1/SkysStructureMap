@@ -102,6 +102,13 @@ object StructureStore {
     @Volatile
     private var toldNotSaved = false
 
+    /** What could not be saved of worlds left since, by file: tried again ([saveLeft]), and going back into one takes it from here. */
+    private val left = java.util.concurrent.ConcurrentHashMap<Path, Contents>()
+
+    /** When [left] was last tried, as [System.nanoTime], and how long to the next: this is asked every tick, and a file can be 20 MB. */
+    private var leftTriedAt = System.nanoTime()
+    private const val LEFT_EVERY = 5_000_000_000L
+
     /**
      * Entries in the file this version could not read (a kind from a newer version, a hand edit
      * gone wrong): written back exactly as they were on every save, so nothing is ever dropped
@@ -149,7 +156,7 @@ object StructureStore {
         // Read and checked for duplicates off the game's thread: 70 to 120 ms for 25,000 structures.
         val run = ++opened
         loading = true
-        val reading = Saves.read { (if (ready) readPatiently(path) { run == opened } else null)?.let { it to joinDuplicates(it.structures) } }
+        val reading = Saves.read { (if (ready) unsaved(path) ?: readPatiently(path) { run == opened } else null)?.let { it to joinDuplicates(it.structures) } }
         Thread({
             val read = try { reading.get() } catch (e: Exception) {
                 Log.error("Could not take in $path", e)
@@ -165,7 +172,7 @@ object StructureStore {
 
     /** Opens the structures file at [path] for the world called [name], here and now: outside the game, for a test. */
     fun openAt(path: Path, name: String) {
-        val loaded = read(path)
+        val loaded = Saves.read { unsaved(path) }.get() ?: read(path)
         openWith(path, name, loaded, loaded?.let { joinDuplicates(it.structures) })
     }
 
@@ -195,7 +202,8 @@ object StructureStore {
         unread = Contents(unreadStructures = loaded.unreadStructures, unreadDeleted = loaded.unreadDeleted, version = loaded.version, unknown = loaded.unknown)
         Worlds.open(loaded.mains)
         file = path
-        dirty = false
+        // Taken from what could not be saved before: still to be.
+        dirty = left.remove(path) != null
         toldNotSaved = false
         savedAt = System.nanoTime()
         if (loaded.version > VERSION) {
@@ -220,6 +228,8 @@ object StructureStore {
         if (dirty && file != null && !locked) {
             saveNow()
             Saves.flush()
+            // Nor now: kept, and tried again until it can be.
+            if (dirty) left[file!!] = now()
         }
         dirty = false
         file = null
@@ -230,6 +240,41 @@ object StructureStore {
         unread = Contents()
         locked = false
     }
+
+    /** The game is closing: the last chance to save, so a file another program holds for a moment is waited for a little. */
+    fun stop() {
+        close()
+        for (i in 1..STOP_TRIES) {
+            saveLeft()
+            Saves.flush()
+            if (left.isEmpty()) return
+            if (i < STOP_TRIES) Thread.sleep(STOP_WAIT)
+        }
+        Log.warn("Could not save {}; what changed there since the last save is lost", left.keys.joinToString { it.fileName.toString() })
+    }
+
+    /** Tries again, on [Saves]' thread, to save what could not be of worlds left since. */
+    private fun saveLeft() {
+        leftTriedAt = System.nanoTime()
+        if (left.isNotEmpty()) Saves.read { left.keys.toList().forEach(::unsaved) }
+    }
+
+    /** What is still not saved of the world at [path], left before, tried once more here; null when its file has everything. On [Saves]' thread. */
+    private fun unsaved(path: Path): Contents? {
+        val contents = left[path] ?: return null
+        return try {
+            SafeFiles.writeString(path, write(contents))
+            left.remove(path, contents)
+            Log.info("Saved what was found in a world left before: {}", path.fileName)
+            null
+        } catch (e: Exception) {
+            contents
+        }
+    }
+
+    /** Tries as the game closes ([stop]), and the milliseconds between them. */
+    private const val STOP_TRIES = 5
+    private const val STOP_WAIT = 200L
 
     fun byId(id: String): Structure? {
         val now = all
@@ -376,6 +421,7 @@ object StructureStore {
      * loses is found again when you are back there.
      */
     fun saveIfChanged(now: Boolean = false) {
+        if (System.nanoTime() - leftTriedAt >= LEFT_EVERY) saveLeft()
         if (dirty && (now || System.nanoTime() - savedAt >= SAVE_EVERY)) saveNow()
     }
 
@@ -390,9 +436,12 @@ object StructureStore {
         savedAt = System.nanoTime()
         val path = file ?: return
         if (locked) return
-        val contents = Contents(all, deleted, unread.unreadStructures, unread.unreadDeleted, Worlds.mains.orEmpty(), unread.version, unread.unknown)
+        val contents = now()
         Saves.later(path.toString(), failed = { notSaved(path) }) { SafeFiles.writeString(path, write(contents)) }
     }
+
+    /** Everything as it is now, to be written. */
+    private fun now() = Contents(all, deleted, unread.unreadStructures, unread.unreadDeleted, Worlds.mains.orEmpty(), unread.version, unread.unknown)
 
     /** The file at [path] could not be written: tried again at the next save, and said once. On [Saves]' thread. */
     private fun notSaved(path: Path) {
