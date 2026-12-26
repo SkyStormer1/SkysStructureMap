@@ -434,7 +434,7 @@ abstract class DockPanel(protected val screen: Screen, private val id: String, t
                 snapTo = findSnap(r.int("left"), r.int("top"))
             }
             Drag.SCROLL -> scrollTo(localY(my))
-            Drag.ROWS -> r["rows"] = floor(((my - y) / scale - listTop) / ROW).toInt().coerceIn(1, maxOf(1, minOf(itemCount(), MAX_ROWS)))
+            Drag.ROWS -> r["rows"] = floor(((my - y) / scale - listTop) / ROW).toInt().coerceIn(1, MAX_ROWS)
             Drag.WIDTH -> {
                 val stack = stack()
                 val natural = sharedNatural(stack)
