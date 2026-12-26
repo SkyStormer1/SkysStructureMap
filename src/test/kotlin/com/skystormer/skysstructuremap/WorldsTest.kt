@@ -189,7 +189,8 @@ class WorldsTest {
 
     @Test
     fun aWorldIsNamedByItsFolder() {
-        assertEquals("singleplayer-New_World", WorldFiles.ofSave("New World"))
+        assertEquals("singleplayer-Castle", WorldFiles.ofSave("Castle"))
+        assertNotEquals(WorldFiles.ofSave("New World"), WorldFiles.ofSave("New_World"))
         assertNotEquals(WorldFiles.ofSave("New World"), WorldFiles.ofSave("New World (1)"))
         assertNotEquals(WorldFiles.ofSave("世界"), WorldFiles.ofSave("生存"))
         assertEquals("play.example.net", WorldFiles.ofServer("play.example.net"))
@@ -203,8 +204,9 @@ class WorldsTest {
         Files.writeString(folder.resolve("singleplayer-Castle.borders.json"), "borders")
         Files.writeString(folder.resolve("singleplayer-Castles.json"), "another's")
         WorldFiles.takeOver(folder, WorldFiles.ofSave("New World"), "singleplayer-Castle", listOf("New World", "Castles"))
-        assertEquals(listOf("singleplayer-Castles.json", "singleplayer-New_World.borders.json", "singleplayer-New_World.json"), files(folder))
-        assertEquals("mine", Files.readString(folder.resolve("singleplayer-New_World.json")))
+        val key = WorldFiles.ofSave("New World")
+        assertEquals(listOf("singleplayer-Castles.json", "$key.borders.json", "$key.json").sorted(), files(folder))
+        assertEquals("mine", Files.readString(folder.resolve("$key.json")))
     }
 
     @Test
@@ -212,6 +214,9 @@ class WorldsTest {
         Files.writeString(folder.resolve("singleplayer-New_World.json"), "the first's")
         WorldFiles.takeOver(folder, WorldFiles.ofSave("New World (1)"), "singleplayer-New_World", listOf("New World", "New World (1)"))
         assertEquals(listOf("singleplayer-New_World.json"), files(folder))
+        // The one in the folder of that name has it.
+        WorldFiles.takeOver(folder, WorldFiles.ofSave("New World"), "singleplayer-New_World", listOf("New World", "New World (1)"))
+        assertEquals(listOf("${WorldFiles.ofSave("New World")}.json"), files(folder))
         // Nor is one it has already written over.
         Files.writeString(folder.resolve("singleplayer-Mine.json"), "mine")
         WorldFiles.takeOver(folder, "singleplayer-Mine", "singleplayer-New_World", listOf("Mine"))

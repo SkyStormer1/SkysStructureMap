@@ -144,12 +144,12 @@ object StructureStore {
         }
         val (name, key) = world
         val folder = FabricLoader.getInstance().configDir.resolve("skysstructuremap")
-        takeOverOldName(minecraft, folder, key)
+        val ready = takeOverOldName(minecraft, folder, key)
         val path = folder.resolve("$key.json")
         // Read and checked for duplicates off the game's thread: 70 to 120 ms for 25,000 structures.
         val run = ++opened
         loading = true
-        val reading = Saves.read { readPatiently(path) { run == opened }?.let { it to joinDuplicates(it.structures) } }
+        val reading = Saves.read { (if (ready) readPatiently(path) { run == opened } else null)?.let { it to joinDuplicates(it.structures) } }
         Thread({
             val read = try { reading.get() } catch (e: Exception) {
                 Log.error("Could not take in $path", e)
@@ -531,15 +531,21 @@ object StructureStore {
 
     private fun saveFolder(server: MinecraftServer): Path = server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize()
 
-    /** Single player's files were named after the world's name in the list, which two can share: see [WorldFiles.takeOver]. */
-    private fun takeOverOldName(minecraft: Minecraft, folder: Path, key: String) {
-        val server = minecraft.singleplayerServer ?: return
-        if (minecraft.currentServer != null) return
-        try {
+    /**
+     * Single player's files were named after the world's name in the list, which two can share: see [WorldFiles.takeOver].
+     * False when that failed (something else has the file open): the new one is missing then though there are structures, which
+     * is not a world without any. Tried again on joining again.
+     */
+    private fun takeOverOldName(minecraft: Minecraft, folder: Path, key: String): Boolean {
+        val server = minecraft.singleplayerServer ?: return true
+        if (minecraft.currentServer != null) return true
+        return try {
             val saves = Files.list(saveFolder(server).parent).use { all -> all.filter(Files::isDirectory).map { it.name }.toList() }
             WorldFiles.takeOver(folder, key, WorldFiles.ofSaveBefore(server.worldData.levelName), saves)
+            true
         } catch (e: Exception) {
             Log.error("Could not take over this world's structures from the file named after it", e)
+            false
         }
     }
 

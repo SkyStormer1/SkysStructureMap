@@ -11,12 +11,12 @@ object WorldFiles {
 
     /**
      * The key of the world on this computer in the save folder [folder]. By its folder and not its
-     * name in the list, which two worlds can share. A name with letters no file name here keeps
-     * gets a few digits of its own, or `世界` and `生存` would both be `__`.
+     * name in the list, which two worlds can share. A name with anything no file name here keeps
+     * gets a few digits of its own, or `世界` and `生存` would both be `__`, and `New World` and `New_World` the same.
      */
     fun ofSave(folder: String): String {
         val plain = safe(folder)
-        val lost = folder.any { it != ' ' && !SAFE.matches(it.toString()) }
+        val lost = folder.any { !SAFE.matches(it.toString()) }
         return "singleplayer-$plain" + if (lost) "-%08x".format(folder.hashCode()) else ""
     }
 
@@ -31,7 +31,8 @@ object WorldFiles {
     fun takeOver(folder: Path, key: String, before: String, saves: List<String>) {
         val old = folder.resolve("$before.json")
         if (key == before || Files.exists(folder.resolve("$key.json")) || !Files.exists(old)) return
-        val others = saves.map(::ofSave).filter { it != key }
+        // By their folders with and without the digits: a world called as another's folder never gets that one's.
+        val others = saves.filter { ofSave(it) != key }.flatMap { listOf(ofSave(it), ofSaveBefore(it)) }
         if (before in others) {
             Log.info("{} stays with the world whose folder has that name; this one starts its own, {}.json", old, key)
             return
