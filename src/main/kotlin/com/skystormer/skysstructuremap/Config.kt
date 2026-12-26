@@ -154,7 +154,7 @@ object Config {
             legendOpen = json.get("legendOpen")?.asBoolean ?: legendOpen
             legendRight = json.get("legendRight")?.asInt ?: legendRight
             legendTop = json.get("legendTop")?.asInt ?: legendTop
-            legendRows = (json.get("legendRows")?.asInt ?: legendRows).coerceIn(1, 32)
+            legendRows = (json.get("legendRows")?.asInt ?: legendRows).coerceIn(1, 40)
             legendWidth = json.get("legendWidth")?.asInt ?: legendWidth
             legendScale = (json.get("legendScale")?.asFloat ?: legendScale).coerceIn(0.5f, 4f)
             legendExtra = (json.get("legendExtra")?.asInt ?: legendExtra).coerceIn(0, 1000)
