@@ -29,8 +29,8 @@ object MinimapMarkers {
         /** The dimension the minimap itself is showing, taken from Xaero before each frame's elements. */
         var dimension: String? = null
         /**
-         * Around the middle of the minimap, past any edge it can have, while it shows the dimension
-         * you are in; null (all of them) while it shows another, its middle being converted.
+         * Around the middle of the minimap, past any edge it can have, in the dimension it shows:
+         * Xaero gives the middle converted into that one already.
          */
         var area: Area? = null
     }
@@ -47,7 +47,9 @@ object MinimapMarkers {
         private val onScreen = OnScreen()
 
         override fun begin(location: MinimapElementRenderLocation, context: Context) {
-            context.markers = dimension(context)?.let { onScreen.of(Markers.visibleIn(it), context.area) } ?: emptyList()
+            context.markers = HookErrors.guard(FEATURE, emptyList()) {
+                dimension(context)?.let { onScreen.of(Markers.visibleIn(it), context.area) } ?: emptyList()
+            }
             context.next = 0
         }
 
@@ -101,16 +103,19 @@ object MinimapMarkers {
 
         override fun preRender(info: MinimapElementRenderInfo, buffers: XaeroBufferProvider, renderers: MultiTextureRenderTypeRendererProvider) {
             // Xaero calls this before it asks the provider for the elements, so the provider has it.
-            context.dimension = info.mapDimension?.let { dimensionId(it) }
-            context.area = if (info.mapDimension != info.renderEntityDimension) null
-            else Area.around(info.renderPos.x, info.renderPos.z, REACH.toDouble(), REACH.toDouble())
-            context.icons = renderers.getRenderer(CustomRenderTypes.GUI_NEAREST)
+            HookErrors.guard(FEATURE) {
+                context.dimension = info.mapDimension?.let { dimensionId(it) }
+                context.area = Area.around(info.renderPos.x, info.renderPos.z, REACH.toDouble(), REACH.toDouble())
+                context.icons = renderers.getRenderer(CustomRenderTypes.GUI_NEAREST)
+            }
         }
 
         override fun postRender(info: MinimapElementRenderInfo, buffers: XaeroBufferProvider, renderers: MultiTextureRenderTypeRendererProvider) {
-            context.icons?.let(renderers::draw)
+            HookErrors.guard(FEATURE) {
+                context.icons?.let(renderers::draw)
+                buffers.endBatch()
+            }
             context.icons = null
-            buffers.endBatch()
         }
 
         override fun renderElement(
@@ -121,15 +126,17 @@ object MinimapMarkers {
             if (outOfBounds) return false
             val pose = graphics.pose()
             pose.pushPose()
-            pose.translate(partialX, partialY, 0.0)
-            pose.scale(scale, scale, 1f)
-            val renderer = context.icons
-            val view = Icons.view(marker.type)
-            if (renderer != null && view != null) {
-                Icons.quad(renderer.begin(view), pose.last().pose(), size(), if (marker.discovered) 1f else 0.5f)
-                if (marker.completed) Icons.tickView()?.let { Icons.tick(renderer.begin(it), pose.last().pose(), size()) }
-            } else {
-                graphics.fill(-half() + 1, -half() + 1, half() - 1, half() - 1, 0xFF000000.toInt() or (marker.type.colour and 0xFFFFFF))
+            HookErrors.guard(FEATURE) {
+                pose.translate(partialX, partialY, 0.0)
+                pose.scale(scale, scale, 1f)
+                val renderer = context.icons
+                val view = Icons.view(marker.type)
+                if (renderer != null && view != null) {
+                    Icons.quad(renderer.begin(view), pose.last().pose(), size(), if (marker.discovered) 1f else 0.5f)
+                    if (marker.completed) Icons.tickView()?.let { Icons.tick(renderer.begin(it), pose.last().pose(), size()) }
+                } else {
+                    graphics.fill(-half() + 1, -half() + 1, half() - 1, half() - 1, 0xFF000000.toInt() or (marker.type.colour and 0xFFFFFF))
+                }
             }
             pose.popPose()
             return true
@@ -147,6 +154,7 @@ object MinimapMarkers {
     private fun size(): Float = SIZE * Config.minimapIconScale
     private fun half(): Int = (size() / 2).toInt()
     private const val SIZE = 14f
+    private const val FEATURE = "the icons on the minimap"
     /** How far from its middle the minimap is asked for icons, in blocks: past its edge however far out it is zoomed. */
     private const val REACH = 2048
 }

@@ -13,10 +13,10 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallba
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
-import net.fabricmc.loader.api.FabricLoader
 
 object StructureMapClient : ClientModInitializer {
 
@@ -42,6 +42,10 @@ object StructureMapClient : ClientModInitializer {
             BobbyCoverage.chunkLoaded(dimensionId(level), chunk.pos.x, chunk.pos.z)
         }
         addLegendToTheMap()
+        // Once every mod has added its blocks, and before you can join a world.
+        ClientLifecycleEvents.CLIENT_STARTED.register { Tracker.warmUp() }
+        // Closing the game straight from a world: what was found last is written first.
+        ClientLifecycleEvents.CLIENT_STOPPING.register { HookErrors.step("Closing the structures file") { StructureStore.stop() } }
         ClientTickEvents.END_CLIENT_TICK.register { client -> tick(client) }
     }
 
@@ -49,6 +53,12 @@ object StructureMapClient : ClientModInitializer {
     private fun watchWorlds() {
         ClientPlayConnectionEvents.JOIN.register { _, _, client ->
             client.execute {
+                // A server that sends you to another of its worlds can join you again without a
+                // disconnect: what belongs to the one before is let go of first.
+                if (StructureStore.isOpen || StructureStore.loading) {
+                    GhastPilot.clear()
+                    leave()
+                }
                 StructureStore.open(client)
                 RoundBorders.open(client)
                 GhastPilot.joined()
@@ -57,16 +67,36 @@ object StructureMapClient : ClientModInitializer {
         ClientPlayConnectionEvents.DISCONNECT.register { _, client ->
             client.execute {
                 GhastPilot.disconnected()
-                RoundBorders.close()
-                BobbyScan.stop(quietly = true)
-                BobbyCoverage.clear()
-                StructureStore.close()
-                StructureShare.clear()
-                Tracker.clear()
-                // Whatever was being saved is written before the game can close.
-                Saves.flush()
+                leave()
             }
         }
+    }
+
+    /** Saves and lets go of everything kept for the world you were in, what was found first: whatever else fails, that is kept. */
+    private fun leave() {
+        HookErrors.step("Stopping the Bobby scan") { BobbyScan.stop(quietly = true) }
+        HookErrors.step("Closing the structures file") { StructureStore.close() }
+        HookErrors.step("Leaving the world") {
+            RoundBorders.close()
+            BobbyCoverage.clear()
+            StructureShare.clear()
+        }
+        HookErrors.step("Letting go of what was seen") { Tracker.clear() }
+        Worlds.leave()
+        HookErrors.clear()
+        // Whatever was being saved is written before the game can close.
+        Saves.flush()
+    }
+
+    /** Keeps to the world the map mod is on. Another one picked while you stand there: all in sight is looked at anew, for that one. */
+    private fun followWorld(client: Minecraft) {
+        if (!Worlds.tick(client)) return
+        val level = client.level ?: return
+        val player = client.player ?: return
+        Log.info("This is another world of the server now ({}); looking at what is in sight again", Worlds.of(dimensionId(level)) ?: "the main one")
+        BobbyScan.stop(quietly = true)
+        GhastPilot.worldChanged()
+        ChunkScanner.lookAgain(level, player.blockPosition())
     }
 
     /** A structure shared in chat becomes a message with an add button; everything else is untouched. */
@@ -86,6 +116,10 @@ object StructureMapClient : ClientModInitializer {
                             BobbyScan.stop()
                             1
                         })
+                        .then(ClientCommands.literal("newest").executes {
+                            BobbyScan.start(newest = true)
+                            1
+                        })
                         .apply {
                             // Only with Bobby installed: it shows Bobby's saved chunks as you play.
                             if (BobbyCoverage.available) then(ClientCommands.literal("overlay").executes {
@@ -99,7 +133,7 @@ object StructureMapClient : ClientModInitializer {
                             .executes { Menus.tell(GhastPilot.start()); 1 }
                             .then(ClientCommands.literal("plan").executes { Menus.tell(GhastPilot.plan()); 1 })
                             .then(ClientCommands.literal("clear").executes { GhastPilot.clear(); Menus.tell("Ghast route taken off the map"); 1 })
-                            .then(ClientCommands.literal("stop").executes { GhastPilot.stop("Ghast autopilot off"); 1 })
+                            .then(ClientCommands.literal("stop").executes { GhastPilot.stopAll(); 1 })
                             .then(ClientCommands.literal("border")
                                 .executes { context -> Menus.tell(RoundBorders.describe(dimensionId(context.source.level))); 1 }
                                 .then(ClientCommands.literal("off").executes { context -> Menus.tell(RoundBorders.clear(dimensionId(context.source.level))); 1 })
@@ -120,6 +154,10 @@ object StructureMapClient : ClientModInitializer {
                                             1
                                         })))))
                     }
+                    .then(ClientCommands.literal("paste").executes {
+                        StructureShare.paste()
+                        1
+                    })
                     .then(ClientCommands.argument("code", StringArgumentType.word()).executes { context ->
                         StructureShare.accept(StringArgumentType.getString(context, "code"))
                         1
@@ -142,25 +180,28 @@ object StructureMapClient : ClientModInitializer {
     }
 
     private fun tick(client: Minecraft) {
-        addToXaero()
-        StructureShare.tick()
+        // Each by itself, its error logged once: one that fails every tick filled the log, or ended the game.
+        HookErrors.step("Adding to Xaero's maps") { addToXaero() }
+        // Whether or not it is known which world this is: an add-on's go in before that too.
+        HookErrors.step("Saving the structures") { StructureStore.saveIfChanged() }
+        HookErrors.step("Sending shared structures") { StructureShare.tick() }
         SpawnBoxes.tick(client)
-        BobbyCoverage.tick(client)
+        HookErrors.step("Reading Bobby's saved chunks") { BobbyCoverage.tick(client) }
+        HookErrors.step("Saving what the Bobby scan found") { BobbyScan.tick() }
         try {
             GhastPilot.tick(client)
         } catch (e: Throwable) {
             GhastPilot.stop("The ghast autopilot failed and let go; see the log")
-            Log.error("Ghast autopilot failed", e)
+            HookErrors.log("Ghast autopilot failed", e)
         }
         while (spawnBoxesKey.consumeClick()) {
             Config.spawnBoxesInWorld = !Config.spawnBoxesInWorld
             Config.save()
             Menus.say(if (Config.spawnBoxesInWorld) "Spawn boxes shown in the world" else "Spawn boxes hidden in the world")
         }
-        try {
+        HookErrors.step("Structure tracking") {
+            followWorld(client)
             Tracker.tick(client)
-        } catch (e: Throwable) {
-            Log.error("Structure tracking failed this tick", e)
         }
     }
 
@@ -187,7 +228,7 @@ object StructureMapClient : ClientModInitializer {
             }
         }
         if (!minimapMarkersAdded) {
-            minimapMarkersAdded = if (!FabricLoader.getInstance().isModLoaded("xaerominimap")) true else try {
+            minimapMarkersAdded = if (!MapMods.xaeroMinimap) true else try {
                 MinimapMarkers.register().also { if (it) Log.info("Markers added to Xaero's minimap") }
             } catch (e: Throwable) {
                 Log.error("Could not add structure markers to Xaero's minimap", e)

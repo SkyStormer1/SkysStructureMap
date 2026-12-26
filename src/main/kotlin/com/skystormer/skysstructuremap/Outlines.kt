@@ -27,14 +27,11 @@ object Outlines {
         try {
             val dimension = mapProcessor.mapWorld?.currentDimension?.dimId?.let { dimensionId(it) } ?: return
             val blocksPerUnit = Matrix4f(matrix).invert().transformDirection(Vector3f(1f, 0f, 0f)).length().coerceAtLeast(1e-4f)
-            // What is on screen, the map being centred on the origin, with room for an icon (which
-            // Xaero may draw bigger still) past each edge; the icons on the map are kept to it too.
+            // What is on screen, the map being centred on the origin, with room for a line past each edge.
             val window = Minecraft.getInstance().window
-            val margin = (Markers.size() * 2 + LINE_WIDTH) * blocksPerUnit + 16.0
+            val margin = LINE_WIDTH * blocksPerUnit + 16.0
             val area = Area.around(originX.toDouble(), originZ.toDouble(),
                 window.guiScaledWidth * 0.5 * blocksPerUnit + margin, window.guiScaledHeight * 0.5 * blocksPerUnit + margin)
-            Markers.mapArea = dimension to area
-            Markers.mapAreaAt = System.nanoTime()
             // Every structure's box when outlines are on (or just this one's); spawn boxes, a
             // fortress's pieces included, whenever those are on.
             val markers = onScreen.of(Markers.visibleIn(dimension), area).filter {
@@ -42,15 +39,20 @@ object Outlines {
             }
             if (markers.isEmpty() && !BobbyCoverage.shown && GhastPilot.route == null) return
             val buffer = XaeroLib.INSTANCE.client.bufferProvider.getBuffer(CustomRenderTypes.MAP_COLOR_OVERLAY)
-            BobbyCoverage.drawWorldMap(dimension, buffer, matrix, originX, originZ)
+            BobbyCoverage.drawWorldMap(dimension, buffer, matrix, originX, originZ, area)
             val half = (LINE_WIDTH * blocksPerUnit / 2).toDouble()
             GhastPilot.drawWorldMap(dimension, buffer, matrix, originX, originZ, half)
             if (markers.isEmpty()) return
+            // Smaller than this on screen, a box is a dot under its icon: four bars each for nothing.
+            val least = LEAST_SIZE * blocksPerUnit
+            fun tooSmall(b: Box) = maxOf(b.sizeX, b.sizeZ) < least
             for (marker in markers) {
+                if (tooSmall(marker.box)) continue
                 val alpha = if (marker.discovered) 1f else 0.45f
                 if (Config.spawnBoxesOnMap && SpawnBoxes.hasSpawns(marker.type)) {
                     for (drawn in marker.boxes) {
                         val b = drawn.box
+                        if (tooSmall(b)) continue
                         rectangle(buffer, matrix, b.minX.toDouble(), b.minZ.toDouble(), b.maxX + 1.0, b.maxZ + 1.0, half, originX, originZ, drawn.colour, alpha)
                     }
                 } else {
@@ -96,4 +98,5 @@ object Outlines {
 
     /** In screen units. */
     private const val LINE_WIDTH = 2f
+    private const val LEAST_SIZE = 5f
 }

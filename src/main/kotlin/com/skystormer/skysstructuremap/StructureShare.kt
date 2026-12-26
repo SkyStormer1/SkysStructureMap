@@ -18,7 +18,8 @@ import java.util.UUID
  * which read as random characters to everyone else; those old lines are still understood.)
  *
  * The line carries the structure's own dimension, so it always lands on the right map. Nothing is
- * added without the other player clicking.
+ * added without the other player clicking. The same lines can go anywhere else (Discord, say):
+ * "Copy share line" puts one on the clipboard, and `/skysstructuremap paste` adds every one in it.
  */
 object StructureShare {
 
@@ -57,7 +58,10 @@ object StructureShare {
     /** Longest names first, so "End City" is never read out of "End Gateway" or the like. */
     private val names by lazy { StructureType.entries.sortedByDescending { it.displayName.length } }
 
-    private val LINE = Regex("""(.*?)(\S[^:]*): (-?\d+) (-?\d+) (-?\d+) \(([^)]+)\) · box (-?\d+) (-?\d+) (-?\d+) to (-?\d+) (-?\d+) (-?\d+)\s*$""")
+    private const val PATTERN = """(\S[^:]*): (-?\d+) (-?\d+) (-?\d+) \(([^)]+)\) · box (-?\d+) (-?\d+) (-?\d+) to (-?\d+) (-?\d+) (-?\d+)"""
+    private val LINE = Regex("""$PATTERN\s*$""")
+    /** For pasted text: anywhere in a line, with more after it (Discord's "(edited)", say). */
+    private val ANYWHERE = Regex("""$PATTERN(?!\d)""")
 
     /** A shared structure in a readable line of chat, and the part to show, or null when there is none. */
     fun readLine(text: String): Pair<String, Shared>? {
@@ -65,20 +69,40 @@ object StructureShare {
         // worth the pattern's time.
         if (text.length > MAX_LINE || BOX !in text) return null
         val m = LINE.find(text) ?: return null
+        val shared = read(m) ?: return null
+        return text.substringBefore(BOX).trim() to shared
+    }
+
+    /**
+     * Every shared structure in pasted [text] (from Discord, say), whatever is round them, and how
+     * many lines looked like one but could not be read.
+     */
+    fun readAll(text: String): Pair<List<Shared>, Int> {
+        val found = ArrayList<Shared>()
+        var unread = 0
+        for (line in text.lineSequence()) {
+            if (line.isBlank()) continue
+            val before = found.size
+            if (line.length <= MAX_LINE && BOX in line) ANYWHERE.findAll(line).mapNotNullTo(found, ::read)
+            if (found.size == before) codeIn(line)?.let(::decode)?.let(found::add)
+            if (found.size == before && (BOX.trim() in line || TAG in line)) unread++
+        }
+        return found to unread
+    }
+
+    private fun read(m: MatchResult): Shared? {
         val g = m.groupValues
-        val named = g[2]
+        val named = g[1]
         val type = names.firstOrNull { named.endsWith(it.displayName) } ?: return null
-        val n = (7..12).map { g[it].toIntOrNull() ?: return null }
+        val n = (6..11).map { g[it].toIntOrNull() ?: return null }
         val box = Box(n[0], n[1], n[2], n[3], n[4], n[5])
-        val dimension = when (g[6]) {
+        val dimension = when (g[5]) {
             "Overworld" -> OVERWORLD
             "Nether" -> NETHER
             "End" -> END
-            else -> g[6].let { if (':' in it) it else "minecraft:$it" }
+            else -> g[5].let { if (':' in it) it else "minecraft:$it" }
         }
-        val shared = Shared(type, dimension, box, null)
-        if (!isValid(shared)) return null
-        return text.substringBefore(BOX).trim() to shared
+        return Shared(type, dimension, box, null).takeIf(::isValid)
     }
 
     /**
@@ -86,13 +110,12 @@ object StructureShare {
      * any structure and inside the world, in a dimension that is an id. Anything else is ignored.
      */
     private fun isValid(shared: Shared): Boolean {
-        val b = shared.box
-        return b.minX <= b.maxX && b.minY <= b.maxY && b.minZ <= b.maxZ &&
-            b.sizeX <= MAX_SIZE && b.sizeY <= MAX_SIZE && b.sizeZ <= MAX_SIZE &&
-            Math.abs(b.minX) <= MAX_COORDINATE && Math.abs(b.minZ) <= MAX_COORDINATE &&
-            b.minY >= -MAX_HEIGHT && b.maxY <= MAX_HEIGHT &&
-            DIMENSION.matches(shared.dimension) && (shared.variant?.length ?: 0) <= MAX_VARIANT
+        return shared.box.isPossible() &&
+            isDimension(shared.dimension) && (shared.variant?.length ?: 0) <= MAX_VARIANT
     }
+
+    /** Whether [text] is a dimension's id, as the game writes them. */
+    fun isDimension(text: String): Boolean = DIMENSION.matches(text)
 
     /** A shared structure from a code, or null if it is not one of ours or is damaged. */
     fun decode(code: String): Shared? = try {
@@ -151,19 +174,70 @@ object StructureShare {
     fun accept(code: String) {
         if (code == Menus.UNDO) return Menus.undo()
         val shared = decode(code) ?: return Menus.say("That structure code could not be read.")
-        if (!StructureStore.isOpen) return Menus.say("Join a world first.")
+        whyNot()?.let { return Menus.say(it) }
+        if (!add(shared)) return Menus.say("That ${shared.type.displayName} is already on your map.")
+        Menus.say("Added the ${shared.type.displayName} to your ${dimensionName(shared.dimension)} map")
+    }
+
+    /**
+     * Adds every shared structure on the clipboard (copied from Discord, say), as the add button
+     * does each, and says how many were added, were there already, or could not be read. Sends
+     * nothing to chat.
+     */
+    fun paste() {
+        val text = try {
+            Minecraft.getInstance().keyboardHandler.clipboard
+        } catch (e: Throwable) {
+            Log.error("Could not read the clipboard", e)
+            return Menus.tell("Could not read the clipboard")
+        }
+        whyNot()?.let { return Menus.tell(it) }
+        val (found, unread) = readAll(text)
+        var added = 0
+        var there = 0
+        for (shared in found) if (add(shared)) added++ else there++
+        Log.info("Pasted {} structure(s): {} added, {} there already, {} not read", found.size, added, there, unread)
+        if (found.isEmpty() && unread == 0) return Menus.tell("No shared structures on the clipboard: copy a line like \"Village: 10 70 -20 (Overworld) · box -30 60 -60 to 50 90 20\"")
+        val parts = ArrayList<String>()
+        if (added > 0) parts += "added $added"
+        if (there > 0) parts += "$there already on your map"
+        if (unread > 0) parts += "$unread not understood"
+        Menus.tell("From the clipboard: " + parts.joinToString(", "))
+    }
+
+    /** Why nothing can be added just now; null if it can. */
+    private fun whyNot(): String? = when {
+        !StructureStore.isOpen -> "Join a world first."
+        // Added now it would be gone again on leaving.
+        StructureStore.locked -> "Your structures file could not be read, so nothing can be added to it; the log says more."
+        !Worlds.settled -> "Still finding out which world this is: try again in a moment."
+        else -> null
+    }
+
+    /** Puts [shared] on your map as found, unless it is there already: false then. */
+    private fun add(shared: Shared): Boolean {
         val existing = StructureStore.inDimension(shared.dimension)
-            .firstOrNull { it.type == shared.type && Specs.sameStructure(it.type, it.box, shared.box) }
-        if (existing != null) return Menus.say("That ${shared.type.displayName} is already on your map.")
+            .firstOrNull { it.type == shared.type && isThere(it, shared.box) }
+        if (existing != null) return false
         // Adding it yourself undoes having deleted it.
         StructureStore.undelete(shared.type, shared.dimension, shared.box)
-        val structure = Structure(UUID.randomUUID().toString(), shared.type, shared.dimension, shared.box, System.currentTimeMillis(), shared.variant)
+        val structure = Structure(UUID.randomUUID().toString(), shared.type, shared.dimension, shared.box, System.currentTimeMillis(), shared.variant, world = Worlds.of(shared.dimension))
         StructureStore.put(structure)
         // It may already be in view but not visited: it is the saved one now.
-        Tracker.detections.filter { it.type == shared.type && it.dimension == shared.dimension && it.box?.overlaps(shared.box) == true }
+        Tracker.detections.filter { (it.storedId == null || it.storedId == Menus.DELETED) && it.type == shared.type && it.dimension == shared.dimension && it.box?.overlaps(shared.box) == true }
             .forEach { it.storedId = structure.id }
         Log.info("Added a shared {} at {}", shared.type.id, shared.box)
-        Menus.say("Added the ${shared.type.displayName} to your ${dimensionName(shared.dimension)} map")
+        return true
+    }
+
+    /**
+     * Whether [saved] is the one shared, at [box]. Mineshafts cross into each other, so one near or
+     * touching yours may well be another: only one that is mostly the same place is the same.
+     */
+    private fun isThere(saved: Structure, box: Box): Boolean {
+        if (saved.type != StructureType.MINESHAFT) return Specs.sameStructure(saved.type, saved.box, box)
+        fun area(b: Box) = b.sizeX.toLong() * b.sizeZ
+        return saved.box.overlaps(box) && saved.box.overlapArea(box) * 2 >= minOf(area(saved.box), area(box))
     }
 
     /** Sends [marker] to everyone as a line of chat. Only called from the share screen, by a click. */
@@ -216,9 +290,6 @@ object StructureShare {
     private const val MAX_LINE = 512
 
     // Far beyond any structure or world, so only nonsense is turned away.
-    private const val MAX_SIZE = 4096
-    private const val MAX_COORDINATE = 30_000_000
-    private const val MAX_HEIGHT = 4096
     private const val MAX_VARIANT = 64
     private val DIMENSION = Regex("[a-z0-9_.-]{1,64}:[a-z0-9_./-]{1,128}")
 

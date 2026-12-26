@@ -1,6 +1,7 @@
 package com.skystormer.skysstructuremap.gui
 
 import com.skystormer.skysstructuremap.Config
+import com.skystormer.skysstructuremap.HookErrors
 import com.skystormer.skysstructuremap.Icons
 import com.skystormer.skysstructuremap.Markers
 import com.skystormer.skysstructuremap.Structure
@@ -36,6 +37,7 @@ object Legend {
     private const val BOX = "Box"
     private const val NEAR = "Near"
     private const val SET = "Set"
+    private const val FEATURE = "the legend"
 
     /** How wide a tooltip may be before it wraps onto another line. */
     private const val TOOLTIP_WIDTH = 170
@@ -99,12 +101,18 @@ object Legend {
         private val types: List<StructureType>
             get() {
                 val shown = Markers.mapDimension()
-                if (shown != dimension) {
+                if (shown != dimension || kinds.isEmpty()) {
+                    if (shown != dimension) offset = 0
                     dimension = shown
-                    offset = 0
+                    kinds = StructureType.entries.filter { it.dimension == shown }.ifEmpty { StructureType.entries }
+                    natural = 0
                 }
-                return StructureType.entries.filter { it.dimension == shown }.ifEmpty { StructureType.entries }
+                return kinds
             }
+
+        /** [types] and [naturalWidth] as last worked out: asked for several times a frame. */
+        private var kinds: List<StructureType> = emptyList()
+        private var natural = 0
 
         override fun itemCount() = types.size
 
@@ -114,10 +122,12 @@ object Legend {
 
         /** Wide enough for the header and for every line, with its count. */
         override fun naturalWidth(): Int {
+            val types = types
+            if (natural > 0) return natural
             val font = font()
             val header = 3 + font.width("- $TITLE") + 6 + switchesWidth()
             val lines = types.maxOfOrNull { 13 + font.width(it.plural) + 8 + font.width("999") + 8 } ?: 0
-            return maxOf(header, lines)
+            return maxOf(header, lines).also { natural = it }
         }
 
         override fun afterLayout() {
@@ -137,7 +147,10 @@ object Legend {
 
         private fun over(lx: Double, left: Int, label: String) = lx >= left && lx < left + switchWidth(label)
 
-        override fun drawLocal(graphics: GuiGraphicsExtractor, lx: Int, ly: Int, mouseX: Int, mouseY: Int, idle: Boolean, partialTick: Float) {
+        override fun drawLocal(graphics: GuiGraphicsExtractor, lx: Int, ly: Int, mouseX: Int, mouseY: Int, idle: Boolean, partialTick: Float) =
+            HookErrors.guard(FEATURE) { draw(graphics, lx, ly, mouseX, mouseY, idle) }
+
+        private fun draw(graphics: GuiGraphicsExtractor, lx: Int, ly: Int, mouseX: Int, mouseY: Int, idle: Boolean) {
             val types = types
             val font = font()
 
@@ -179,7 +192,7 @@ object Legend {
                 graphics.blit(RenderPipelines.GUI_TEXTURED, Icons.id(type), 2, top + 1, 0f, 0f, 9, 9, 16, 16, 16, 16,
                     if (shown) -1 else 0x60FFFFFF)
                 graphics.text(font, type.plural, 13, top + 2, if (shown) 0xFFFFFFFF.toInt() else OFF, false)
-                val count = (foundCounts.of(StructureStore.all)[type] ?: 0).toString()
+                val count = (foundCounts.of(StructureStore.inThisWorld)[type] ?: 0).toString()
                 graphics.text(font, count, baseWidth - 3 - DockPanel.BAR - 3 - font.width(count), top + 2, if (shown) 0xFFD0D0D0.toInt() else OFF, false)
                 if (over) tooltip(graphics, "${if (shown) "Hide" else "Show"} ${type.plural.lowercase()} on the map", mouseX, mouseY)
             }
@@ -225,7 +238,9 @@ object Legend {
             graphics.text(font, label, left + 2, 2, if (on || label == SET) 0xFFFFFFFF.toInt() else OFF, false)
         }
 
-        override fun clickLocal(lx: Double, ly: Double): Click {
+        override fun clickLocal(lx: Double, ly: Double): Click = HookErrors.guard(FEATURE, Click.DONE) { clicked(lx, ly) }
+
+        private fun clicked(lx: Double, ly: Double): Click {
             if (ly < ROW) {
                 when {
                     over(lx, setLeft, SET) -> Minecraft.getInstance().gui.setScreen(SettingsScreen(screen))

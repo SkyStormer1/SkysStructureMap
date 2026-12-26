@@ -1,6 +1,5 @@
 package com.skystormer.skysstructuremap
 
-import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
 import xaero.common.minimap.waypoints.Waypoint
 import xaero.hud.minimap.BuiltInHudModules
@@ -12,7 +11,7 @@ import xaero.hud.minimap.waypoint.WaypointColor
  */
 object Waypoints {
 
-    fun available(): Boolean = FabricLoader.getInstance().isModLoaded("xaerominimap")
+    fun available(): Boolean = MapMods.xaeroMinimap
 
     fun save(marker: Marker) {
         Menus.say(

@@ -17,6 +17,7 @@ object Menus {
         try {
             options.add(option("Make waypoint", options.size, target) { Waypoints.save(marker) }.setActive(Waypoints.available()))
             options.add(option("Copy coordinates", options.size, target) { copy(marker) })
+            options.add(option("Copy share line", options.size, target) { copyShareLine(marker) })
             if (FabricLoader.getInstance().isModLoaded("skysmapshapes")) {
                 options.add(option("Add shape here", options.size, target) { addShape(marker) })
             }
@@ -70,6 +71,21 @@ object Menus {
         }
     }
 
+    /**
+     * The same line sharing in chat sends, box and all, for sending some other way (Discord, say):
+     * anyone with this mod adds it with `/skysstructuremap paste`.
+     */
+    fun copyShareLine(marker: Marker) {
+        val text = StructureShare.message(marker)
+        try {
+            Minecraft.getInstance().keyboardHandler.setClipboard(text)
+            say("Copied the share line for the ${marker.name}: anyone with this mod can copy it and add it with /${StructureShare.COMMAND} paste")
+        } catch (e: Throwable) {
+            Log.error("Could not copy $text to the clipboard", e)
+            say("Could not copy the share line to the clipboard")
+        }
+    }
+
     /** Turns this one structure's box outline on or off, whatever the legend's Box switch says. */
     private fun toggleOutline(marker: Marker) {
         val structure = marker.structure
@@ -94,7 +110,12 @@ object Menus {
     private fun markDiscovered(marker: Marker) {
         val detection = marker.detection ?: return
         if (!StructureStore.isOpen) return say("Not in a world")
-        val structure = Structure(UUID.randomUUID().toString(), marker.type, marker.dimension, marker.box, System.currentTimeMillis(), detection.variant, pieces = detection.pieces)
+        // Discovered by itself, or deleted, while the menu was open.
+        if (detection.storedId != null) return say("That ${marker.name} is known already")
+        // As one walked up to is saved: a mineshaft's corridors only tell its group's mineshafts apart.
+        val structure = Structure(UUID.randomUUID().toString(), marker.type, marker.dimension, marker.box, System.currentTimeMillis(), detection.variant,
+            pieces = if (marker.type == StructureType.MINESHAFT) emptyList() else detection.pieces,
+            centre = detection.centre, start = detection.start, world = Worlds.of(marker.dimension))
         StructureStore.put(structure)
         detection.storedId = structure.id
         Log.info("Marked {} #{} as discovered by hand", marker.type.id, detection.id)
@@ -128,7 +149,6 @@ object Menus {
         Minecraft.getInstance().gui.setScreen(screen)
     }
 
-    /** A message on the action bar, which only this client sees. */
     /** Says what was deleted, with a button to put it back, for a delete by accident. */
     private fun sayWithUndo(structure: Structure) {
         Minecraft.getInstance().player?.sendSystemMessage(
@@ -165,7 +185,7 @@ object Menus {
 
     /** A line in the chat, which stays there: for anything worth reading after the screen closes. */
     fun tell(message: String) {
-        Minecraft.getInstance().player?.sendSystemMessage(Component.literal(message).withStyle { it.withColor(0xAAAAAA) })
+        Minecraft.getInstance()?.player?.sendSystemMessage(Component.literal(message).withStyle { it.withColor(0xAAAAAA) })
     }
 
     fun option(name: String, index: Int, target: IRightClickableElement, action: (Screen) -> Unit) =

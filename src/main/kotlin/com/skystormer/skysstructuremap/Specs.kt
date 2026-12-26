@@ -47,6 +47,8 @@ class Spec(
     val highest: Map<Block, Int> = emptyMap(),
     /** Blocks this close to a group join it rather than starting another. */
     val merge: Int,
+    /** Fewer of its blocks than this are never one, so it is not looked at before. */
+    val least: Int = 1,
     /** The structure's box once enough is seen, else null. */
     val recognise: (Detection) -> Box?,
     /**
@@ -94,7 +96,7 @@ object Specs {
     private val MONUMENT = Spec(
         // Not sea lanterns: builds by the sea are lit with them, and a monument's prismarine is plenty.
         setOf(Blocks.PRISMARINE, Blocks.PRISMARINE_BRICKS, Blocks.DARK_PRISMARINE),
-        minY = Recognise.MONUMENT_MIN_Y, maxY = Recognise.MONUMENT_MAX_Y, merge = 24,
+        minY = Recognise.MONUMENT_MIN_Y, maxY = Recognise.MONUMENT_MAX_Y, merge = 24, least = Recognise.MONUMENT_BLOCKS,
         recognise = { d ->
             if (d.count < Recognise.MONUMENT_BLOCKS) null
             else d.bounds?.let { seen -> Recognise.monumentBox(seen) { box -> d.countIn(box) } }
@@ -110,7 +112,7 @@ object Specs {
     }
 
     private val FORTRESS = Spec(
-        setOf(Blocks.NETHER_BRICKS, Blocks.NETHER_BRICK_FENCE, Blocks.NETHER_BRICK_STAIRS), merge = 32,
+        setOf(Blocks.NETHER_BRICKS, Blocks.NETHER_BRICK_FENCE, Blocks.NETHER_BRICK_STAIRS), merge = 32, least = Recognise.FORTRESS_BLOCKS,
         recognise = { d -> boundsIf(d, d.count >= Recognise.FORTRESS_BLOCKS) },
     )
 
@@ -212,7 +214,7 @@ object Specs {
      */
     private val WITCH_HUT = Spec(
         setOf(Blocks.SPRUCE_PLANKS, Blocks.SPRUCE_STAIRS, Blocks.OAK_FENCE, Blocks.CAULDRON, Blocks.POTTED_RED_MUSHROOM, Blocks.CRAFTING_TABLE),
-        biomes = setOf("swamp"), merge = 6,
+        biomes = setOf("swamp"), merge = 6, least = 25,
         recognise = { d -> boundsIf(d, d.count >= 25) },
         reach = null, waypointAtTop = true,
     )
@@ -302,7 +304,7 @@ object Specs {
             Blocks.COBBLESTONE, Blocks.MOSSY_COBBLESTONE, Blocks.COBBLESTONE_STAIRS, Blocks.CHISELED_STONE_BRICKS,
             Blocks.TRIPWIRE_HOOK, Blocks.DISPENSER, Blocks.STICKY_PISTON, Blocks.LEVER,
         ),
-        minY = 50, biomes = setOf("jungle", "bamboo_jungle"), merge = 8,
+        minY = 50, biomes = setOf("jungle", "bamboo_jungle"), merge = 8, least = 150,
         // Its footprint once proved ([TemplePieces.jungleBox]).
         recognise = { d -> if (d.count >= 150) TemplePieces.jungleBox(d) else null },
         reach = null, waypointAtTop = true,
@@ -317,7 +319,7 @@ object Specs {
             Blocks.CUT_SANDSTONE, Blocks.CHISELED_SANDSTONE, Blocks.SANDSTONE_STAIRS, Blocks.SANDSTONE_SLAB,
             Blocks.DYED_TERRACOTTA.orange(), Blocks.DYED_TERRACOTTA.blue(), Blocks.TNT, Blocks.STONE_PRESSURE_PLATE,
         ),
-        biomes = setOf("desert"), merge = 8,
+        biomes = setOf("desert"), merge = 8, least = 40,
         // Until its floor cross is found; then the box is measured from that ([TemplePieces.desertBox]).
         recognise = { d -> boundsIf(d, d.count >= 40) },
         reach = null, waypointAtTop = true,
@@ -355,7 +357,7 @@ object Specs {
         // Oak ones never above y 52: the highest piece of 9,389 in the test worlds. Fences above
         // that are villages' and players', and chained mineshafts kilometres apart into one group.
         // Badlands mineshafts (dark oak) reach the surface, up to y 135.
-        setOf(Blocks.OAK_FENCE, Blocks.DARK_OAK_FENCE), notBiomes = listOf("deep_dark"), highest = mapOf(Blocks.OAK_FENCE to 52), merge = 24,
+        setOf(Blocks.OAK_FENCE, Blocks.DARK_OAK_FENCE), notBiomes = listOf("deep_dark"), highest = mapOf(Blocks.OAK_FENCE to 52), merge = 24, least = MineshaftPieces.SUPPORTS + 1,
         recognise = { d -> d.bounds },
         reach = Spec.Reach(3, 1, 4),
     )

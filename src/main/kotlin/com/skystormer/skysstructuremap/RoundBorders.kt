@@ -26,7 +26,7 @@ object RoundBorders {
     private var borders: Map<String, Border> = emptyMap()
 
     /** [dimension]'s round border on this server, if one is set. */
-    fun of(dimension: String?): Border? = dimension?.let { borders[it] }
+    fun of(dimension: String?): Border? = dimension?.let { borders[Worlds.key(it)] }
 
     /** Reads the borders of the server just joined. */
     fun open(minecraft: Minecraft) {
@@ -40,16 +40,18 @@ object RoundBorders {
     }
 
     /** What is set for [dimension]. */
-    fun describe(dimension: String): String = borders[dimension]?.let {
+    fun describe(dimension: String): String = of(dimension)?.let {
         "The round border of $dimension is ${it.radius.toInt()} blocks round ${it.x.toInt()}, ${it.z.toInt()}" + whereYouAre(dimension, it)
     } ?: "No round border is set for $dimension; the ghast autopilot keeps to the game's own border. " +
         "Set one with /${StructureShare.COMMAND} ghast border <radius> [<x> <z>]"
 
     /** Sets [dimension]'s border to [radius] blocks round [x], [z]. Says what came of it. */
     fun set(dimension: String, x: Double, z: Double, radius: Double): String {
-        borders = borders + (dimension to Border(x, z, radius))
+        if (!Worlds.settled) return NOT_KNOWN
+        val border = Border(x, z, radius)
+        borders = borders + (Worlds.key(dimension) to border)
         save()
-        return "The round border of $dimension is now ${radius.toInt()} blocks round ${x.toInt()}, ${z.toInt()}" + whereYouAre(dimension, borders.getValue(dimension))
+        return "The round border of $dimension is now ${radius.toInt()} blocks round ${x.toInt()}, ${z.toInt()}" + whereYouAre(dimension, border)
     }
 
     /** How far inside (or outside) [border] you stand, when you are in [dimension]; empty otherwise. */
@@ -64,11 +66,15 @@ object RoundBorders {
 
     /** Takes [dimension]'s border away. Says what came of it. */
     fun clear(dimension: String): String {
-        if (dimension !in borders) return "No round border is set for $dimension"
-        borders = borders - dimension
+        if (!Worlds.settled) return NOT_KNOWN
+        if (of(dimension) == null) return "No round border is set for $dimension"
+        borders = borders - Worlds.key(dimension)
         save()
         return "The round border of $dimension is taken away; the ghast autopilot keeps to the game's own border"
     }
+
+    /** Kept by the world too: before that is known it would be another's border. */
+    private const val NOT_KNOWN = "Still finding out which world this is: try again in a moment"
 
     private val GSON = GsonBuilder().setPrettyPrinting().create()
 
@@ -83,6 +89,8 @@ object RoundBorders {
             }
         } catch (e: Exception) {
             Log.error("Could not read $file; no round borders are set", e)
+            // Setting one saves over it.
+            SafeFiles.keepUnreadable(file)
             emptyMap()
         }
     }

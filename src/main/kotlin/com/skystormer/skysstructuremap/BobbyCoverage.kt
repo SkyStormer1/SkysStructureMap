@@ -57,8 +57,8 @@ object BobbyCoverage {
     private class Snapshot(
         /** Save times in seconds (0 = not saved), 1024 per region, by region ([key]). */
         val times: Map<String, Map<Long, IntArray>>,
-        /** Rectangles covering the saved chunks, as chunk x, z, width, depth, four ints each. */
-        val rectangles: Map<String, IntArray>,
+        /** Rectangles covering the saved chunks of each region ([key]), as chunk x, z, width, depth, four ints each. */
+        val rectangles: Map<String, Map<Long, IntArray>>,
     )
 
     @Volatile
@@ -71,14 +71,20 @@ object BobbyCoverage {
     /** Each file's table as last read, with the time and size it had then, so unchanged ones are not read again. */
     private class Table(val modified: Long, val size: Long, val times: IntArray)
 
+    /** Touched by [reader] alone, so nothing waits for it: reading thousands of files held up leaving the server. */
     private val tables = HashMap<Path, Table>()
+
+    /** Raised on leaving, so what was being read then is not taken for the next server's. */
+    @Volatile
+    private var round = 0
 
     /** The chunks loaded this session, by dimension: Bobby saves each when it unloads. Main thread only. */
     private val loaded = HashMap<String, HashSet<Long>>()
 
     fun clear() {
+        round++
         snapshot = Snapshot(emptyMap(), emptyMap())
-        synchronized(tables) {
+        if (available) reader.execute {
             tables.clear()
             lastFrom = null
         }
@@ -114,17 +120,25 @@ object BobbyCoverage {
             session = loaded.mapValues { it.value.toLongArray() }
         }
         val session = session
+        val round = round
         reading = true
         reader.execute {
             try {
+                if (round != this.round) return@execute
                 val found = BobbyCache.locate(minecraft, level).getOrNull()
-                if (found == null) {
-                    snapshot = Snapshot(emptyMap(), emptyMap())
+                val made = if (found == null) {
                     lastFrom = null
+                    Snapshot(emptyMap(), emptyMap())
                 } else {
-                    read(found, session)?.let { snapshot = it }
+                    read(found, session) { round == this.round }
                 }
-                readAt = System.currentTimeMillis()
+                // Handed over on the main thread, where [clear] is: never after it.
+                minecraft.execute {
+                    if (round == this.round) {
+                        made?.let { snapshot = it }
+                        readAt = System.currentTimeMillis()
+                    }
+                }
             } catch (e: Exception) {
                 Log.warn("Could not read Bobby's saved chunks for the map: {}", e.toString())
             } finally {
@@ -133,34 +147,43 @@ object BobbyCoverage {
         }
     }
 
-    /** The map of Bobby's saved chunks; null when nothing changed since the last ([lastFrom]). */
-    private fun read(found: BobbyCache.Found, session: Map<String, LongArray>): Snapshot? {
+    /** The map of Bobby's saved chunks; null when nothing changed since the last ([lastFrom]), or it is no longer [wanted]. */
+    private fun read(found: BobbyCache.Found, session: Map<String, LongArray>, wanted: () -> Boolean): Snapshot? {
         val times = HashMap<String, Map<Long, IntArray>>()
-        val rectangles = HashMap<String, IntArray>()
-        synchronized(tables) {
-            // A table is read again only when its file changed ([table]), so the same tables mean nothing did.
-            val read = found.regions.mapValues { (_, files) -> files.mapNotNull { file -> table(file)?.let { file to it } } }
-            tables.keys.retainAll(found.regions.values.flatten().toSet())
-            val from = listOf(read.mapValues { (_, files) -> files.map { it.second } }, session.mapValues { it.value.size })
-            if (from == lastFrom) return null
-            lastFrom = from
-            for (dimension in found.regions.keys + session.keys) {
-                val regions = HashMap<Long, IntArray>()
-                for ((file, table) in read[dimension].orEmpty()) {
-                    val (regionX, regionZ) = BobbyCache.regionOf(file)
-                    // More than one file for a region when Bobby told several worlds apart: the newest save wins.
-                    val merged = regions.getOrPut(cellKey(regionX, regionZ)) { IntArray(CHUNKS) }
-                    for (i in 0 until CHUNKS) if (table.times[i] > merged[i]) merged[i] = table.times[i]
-                }
-                for (chunk in session[dimension] ?: LongArray(0)) {
-                    val chunkX = (chunk shr 32).toInt()
-                    val chunkZ = chunk.toInt()
-                    val merged = regions.getOrPut(cellKey(chunkX shr 5, chunkZ shr 5)) { IntArray(CHUNKS) }
-                    val i = (chunkX and 31) + (chunkZ and 31) * 32
-                    if (merged[i] == 0) merged[i] = LOADED
-                }
-                times[dimension] = regions
-                rectangles[dimension] = rectanglesOf(regions)
+        val rectangles = HashMap<String, Map<Long, IntArray>>()
+        // A table is read again only when its file changed ([table]), so the same tables mean nothing did.
+        val read = found.regions.mapValues { (_, files) ->
+            files.mapNotNull { file ->
+                if (!wanted()) return null
+                table(file)?.let { file to it }
+            }
+        }
+        tables.keys.retainAll(found.regions.values.flatten().toSet())
+        val from = listOf(read.mapValues { (_, files) -> files.map { it.second } }, session.mapValues { it.value.size })
+        if (from == lastFrom) return null
+        lastFrom = from
+        val before = snapshot
+        for (dimension in found.regions.keys + session.keys) {
+            val regions = HashMap<Long, IntArray>()
+            for ((file, table) in read[dimension].orEmpty()) {
+                val (regionX, regionZ) = BobbyCache.regionOf(file)
+                // More than one file for a region when Bobby told several worlds apart: the newest save wins.
+                val merged = regions.getOrPut(cellKey(regionX, regionZ)) { IntArray(CHUNKS) }
+                for (i in 0 until CHUNKS) if (table.times[i] > merged[i]) merged[i] = table.times[i]
+            }
+            for (chunk in session[dimension] ?: LongArray(0)) {
+                val chunkX = (chunk shr 32).toInt()
+                val chunkZ = chunk.toInt()
+                val merged = regions.getOrPut(cellKey(chunkX shr 5, chunkZ shr 5)) { IntArray(CHUNKS) }
+                val i = (chunkX and 31) + (chunkZ and 31) * 32
+                if (merged[i] == 0) merged[i] = LOADED
+            }
+            times[dimension] = regions
+            // Only the regions that changed are covered with rectangles again.
+            val was = before.times[dimension].orEmpty()
+            val had = before.rectangles[dimension].orEmpty()
+            rectangles[dimension] = regions.mapValues { (key, at) ->
+                had[key]?.takeIf { was[key]?.contentEquals(at) == true } ?: rectanglesOf(mapOf(key to at))
             }
         }
         return Snapshot(times, rectangles)
@@ -221,8 +244,8 @@ object BobbyCoverage {
     }
 
     /** Draws the tint on Xaero's world map, under the structures; called from its drawing hook. */
-    fun drawWorldMap(dimension: String, buffer: VertexConsumer, matrix: Matrix4f, originX: Int, originZ: Int) {
-        if (shown) draw(dimension, buffer, matrix, originX, originZ, Int.MAX_VALUE)
+    fun drawWorldMap(dimension: String, buffer: VertexConsumer, matrix: Matrix4f, originX: Int, originZ: Int, area: Area) {
+        if (shown) draw(dimension, buffer, matrix, originX, originZ, area)
     }
 
     private var minimapFailed = false
@@ -239,7 +262,8 @@ object BobbyCoverage {
         if (fromWorldMap) drawnFromWorldMap = true
         if (!shown || dimension == null) return
         try {
-            draw(dimension, buffer, matrix, originX, originZ, MINIMAP_REACH)
+            draw(dimension, buffer, matrix, originX, originZ,
+                Area(originX - MINIMAP_REACH, originZ - MINIMAP_REACH, originX + MINIMAP_REACH, originZ + MINIMAP_REACH))
         } catch (e: Throwable) {
             if (!minimapFailed) {
                 minimapFailed = true
@@ -259,28 +283,23 @@ object BobbyCoverage {
         return shown && !drawn
     }
 
-    /** The rectangles within [reach] blocks of the origin (on each axis), tinted. */
-    private fun draw(dimension: String, buffer: VertexConsumer, matrix: Matrix4f, originX: Int, originZ: Int, reach: Int) {
-        val rectangles = snapshot.rectangles[dimension] ?: return
-        var i = 0
-        while (i < rectangles.size) {
-            if (reach != Int.MAX_VALUE) {
-                val left = rectangles[i] * 16 - originX
-                val top = rectangles[i + 1] * 16 - originZ
-                if (left > reach || top > reach || left + rectangles[i + 2] * 16 < -reach || top + rectangles[i + 3] * 16 < -reach) {
-                    i += 4
-                    continue
-                }
+    /** The rectangles in [area], tinted. Regions out of it are passed over whole. */
+    private fun draw(dimension: String, buffer: VertexConsumer, matrix: Matrix4f, originX: Int, originZ: Int, area: Area) {
+        val regions = snapshot.rectangles[dimension] ?: return
+        for ((key, rectangles) in regions) {
+            val left = (key shr 32).toInt() * REGION
+            val top = key.toInt() * REGION
+            if (left > area.maxX || top > area.maxZ || left + REGION <= area.minX || top + REGION <= area.minZ) continue
+            for (i in rectangles.indices step 4) {
+                val x1 = (rectangles[i] * 16 - originX).toFloat()
+                val z1 = (rectangles[i + 1] * 16 - originZ).toFloat()
+                val x2 = x1 + rectangles[i + 2] * 16
+                val z2 = z1 + rectangles[i + 3] * 16
+                buffer.addVertex(matrix, x1, z1, 0f).setColor(RED, GREEN, BLUE, ALPHA)
+                buffer.addVertex(matrix, x1, z2, 0f).setColor(RED, GREEN, BLUE, ALPHA)
+                buffer.addVertex(matrix, x2, z2, 0f).setColor(RED, GREEN, BLUE, ALPHA)
+                buffer.addVertex(matrix, x2, z1, 0f).setColor(RED, GREEN, BLUE, ALPHA)
             }
-            val x1 = (rectangles[i] * 16 - originX).toFloat()
-            val z1 = (rectangles[i + 1] * 16 - originZ).toFloat()
-            val x2 = x1 + rectangles[i + 2] * 16
-            val z2 = z1 + rectangles[i + 3] * 16
-            buffer.addVertex(matrix, x1, z1, 0f).setColor(RED, GREEN, BLUE, ALPHA)
-            buffer.addVertex(matrix, x1, z2, 0f).setColor(RED, GREEN, BLUE, ALPHA)
-            buffer.addVertex(matrix, x2, z2, 0f).setColor(RED, GREEN, BLUE, ALPHA)
-            buffer.addVertex(matrix, x2, z1, 0f).setColor(RED, GREEN, BLUE, ALPHA)
-            i += 4
         }
     }
 
@@ -323,7 +342,10 @@ object BobbyCoverage {
     private class Label(private val screen: Screen) : AbstractWidget(0, 0, 0, 0, Component.empty()) {
 
         override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
-            if (!shown) return
+            if (shown) HookErrors.guard("what Bobby saved under the mouse") { draw(graphics) }
+        }
+
+        private fun draw(graphics: GuiGraphicsExtractor) {
             val dimension = Markers.mapDimension() ?: return
             val (blockX, blockZ) = mouseBlock(screen) ?: return
             val font = Minecraft.getInstance().font
@@ -378,4 +400,6 @@ object BobbyCoverage {
     private const val SECTOR = 4096
     private const val HEADER = 2 * SECTOR
     private const val CHUNKS = 1024
+    /** A region's side, in blocks. */
+    private const val REGION = 512
 }

@@ -12,8 +12,10 @@ import org.joml.Matrix4f
  */
 object Icons {
 
-    fun id(type: StructureType): Identifier =
-        Identifier.fromNamespaceAndPath("skysstructuremap", "textures/structure/${type.id}.png")
+    /** Each made once: asked for by every icon in every frame. */
+    private val IDS = StructureType.entries.map { Identifier.fromNamespaceAndPath("skysstructuremap", "textures/structure/${it.id}.png") }
+
+    fun id(type: StructureType): Identifier = IDS[type.ordinal]
 
     private val TICK: Identifier = Identifier.fromNamespaceAndPath("skysstructuremap", "textures/structure/completed.png")
 

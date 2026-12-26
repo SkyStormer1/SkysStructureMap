@@ -75,9 +75,26 @@ class Detection(val id: Int, val type: StructureType, val dimension: String) {
     /** New blocks since [Tracker] last looked at it. */
     var changed = false
 
-    /** Shipwrecks: new blocks since the last fit. */
-    var fitDirty = false
-    var lastFitTick = -1000L
+    /** Raised with each block added or given away, so what was worked out before can be told from now. */
+    var version = 0
+        private set
+
+    /** Raised each time some of its blocks went to a group of their own ([moveOutside]). */
+    var splits = 0
+        private set
+
+    /** For each [RecogniseManager.Step], the [version] it was last begun at, and when it may be again. */
+    val lookedAt = IntArray(RecogniseManager.Step.entries.size) { -1 }
+    val nextLook = LongArray(RecogniseManager.Step.entries.size)
+
+    /** The [version] at which none of the game's designs fitted, or -1. */
+    var nothingFits = -1
+
+    /** Kinds matched against a design: how much of it was there ([TemplateFit.Match.share]), for the last that fitted. */
+    var share = 0.0
+
+    /** Which [pieces] and [cells] are each structure's, when they are more than one's; made into [parts]. */
+    var shares: List<Share> = emptyList()
 
     val count: Int get() = positions.size
 
@@ -117,6 +134,9 @@ class Detection(val id: Int, val type: StructureType, val dimension: String) {
     var inBiome = 0
     var biomeLogged = false
 
+    /** Not in its biomes as far as could be seen: the chunks near it that were not there to ask. Looked at again once one is. */
+    var awaited: List<Pair<Int, Int>> = emptyList()
+
     /** Temples: the game's own layout has been found in it, so it stays recognised. */
     var proved = false
 
@@ -146,10 +166,32 @@ class Detection(val id: Int, val type: StructureType, val dimension: String) {
         val old = cells.get(cell)
         cells.put(cell, old?.including(x, y, z) ?: Box.of(x, y, z))
         bounds = bounds?.including(x, y, z) ?: Box.of(x, y, z)
-        fitDirty = true
+        version++
         changed = true
         furnishChecked = false
         return true
+    }
+
+    /**
+     * A copy of all that working it out reads, for doing that on another thread while this one
+     * keeps taking in more ([Tracker]).
+     */
+    fun copy(): Detection = Detection(id, type, dimension).also {
+        it.positions.addAll(positions)
+        it.cells.putAll(cells)
+        it.blocks.putAll(blocks)
+        it.kinds.putAll(kinds)
+        it.bounds = bounds
+        it.anchors = anchors
+        it.inBiome = inBiome
+        it.box = box
+        it.proved = proved
+        it.piece = piece
+        it.pieces = pieces
+        it.centre = centre
+        it.furnished.addAll(furnished)
+        it.furnishChecked = furnishChecked
+        it.version = version
     }
 
     /** Whether one of its cells ([cells]) comes within [reach] of [box]. */
@@ -245,7 +287,8 @@ class Detection(val id: Int, val type: StructureType, val dimension: String) {
             if (blocks.get(key) in Specs.of(type).anchors) anchors = anchors?.including(x, y, z) ?: Box.of(x, y, z)
         }
         changed = true
-        fitDirty = true
+        version++
+        splits++
     }
 
     /** Takes in everything [other] has seen. */
@@ -297,6 +340,9 @@ class Detection(val id: Int, val type: StructureType, val dimension: String) {
         val reach = Specs.of(type).reach ?: return box.touches(hitbox)
         return cells.values.any { it.grow(reach.sideways, down = reach.down, up = reach.up).touches(hitbox) }
     }
+
+    /** One structure's share of a group: its pieces and its cells. */
+    class Share(val pieces: List<Piece>, val cells: List<Box>)
 
     companion object {
         const val CELL = 8

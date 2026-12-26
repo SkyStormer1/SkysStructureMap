@@ -2,6 +2,7 @@ package com.skystormer.skysstructuremap
 
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonArray
+import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import net.fabricmc.loader.api.FabricLoader
@@ -38,17 +39,41 @@ object Config {
 
     /** The biggest the map panels may be made, before the letters look too blocky. */
     var panelMaxScale = 2f
-    /** Off unless turned on in the legend: the icons are usually enough. */
+
     /** Everything this mod draws, off in one switch: icons, outlines and spawn boxes. */
     var show = true
 
     /** Structures marked as completed are left off the maps. */
     var hideCompleted = false
 
+    /** Off unless turned on in the legend: the icons are usually enough. */
     var outlines = false
 
     /** Also show structures recognised nearby that you have not discovered yet, faintly. */
     var showUndiscovered = false
+
+    /**
+     * Kinds not sent to friends, and not taken from them, by an add-on that shares structures
+     * ([Addons.sharing]). Off as the mod comes: the many and low-value ones.
+     */
+    val DEFAULT_SHARE_OFF: Set<StructureType> = setOf(
+        StructureType.DUNGEON, StructureType.MINESHAFT, StructureType.OCEAN_RUIN, StructureType.RUINED_PORTAL,
+        StructureType.JUNGLE_TEMPLE, StructureType.DESERT_TEMPLE,
+    )
+    @Volatile var sendOff: Set<StructureType> = DEFAULT_SHARE_OFF
+    @Volatile var receiveOff: Set<StructureType> = DEFAULT_SHARE_OFF
+
+    fun isSent(type: StructureType) = type !in sendOff
+    fun isReceived(type: StructureType) = type !in receiveOff
+
+    fun setSent(type: StructureType, value: Boolean) {
+        sendOff = if (value) sendOff - type else sendOff + type
+    }
+
+    fun setReceived(type: StructureType, value: Boolean) {
+        receiveOff = if (value) receiveOff - type else receiveOff + type
+        Addons.hidingChanged()
+    }
 
     /** A chat line (seen only by you) whenever you discover one. */
     var announce = true
@@ -115,17 +140,21 @@ object Config {
         save()
     }
 
+    /** Settings this version does not know (a newer one's), written back as they were. */
+    private var unknown: Map<String, JsonElement> = emptyMap()
+
     fun load() {
         try {
             if (!Files.exists(path)) return save()
             val json = Files.newBufferedReader(path).use { JsonParser.parseReader(it) }.asJsonObject
+            unknown = json.entrySet().associate { it.key to it.value }
             val known = json.getAsJsonArray("kinds")?.map { it.asString }
             json.getAsJsonArray("shown")?.let { array -> shown = array.mapNotNull { StructureType.byId(it.asString) }.toSet() + StructureType.newTo(known) }
             json.getAsJsonArray("hiddenByHide")?.let { array -> hiddenByHide = array.mapNotNull { StructureType.byId(it.asString) }.toSet() }
             legendOpen = json.get("legendOpen")?.asBoolean ?: legendOpen
             legendRight = json.get("legendRight")?.asInt ?: legendRight
             legendTop = json.get("legendTop")?.asInt ?: legendTop
-            legendRows = (json.get("legendRows")?.asInt ?: legendRows).coerceIn(1, 32)
+            legendRows = (json.get("legendRows")?.asInt ?: legendRows).coerceIn(1, 40)
             legendWidth = json.get("legendWidth")?.asInt ?: legendWidth
             legendScale = (json.get("legendScale")?.asFloat ?: legendScale).coerceIn(0.5f, 4f)
             legendExtra = (json.get("legendExtra")?.asInt ?: legendExtra).coerceIn(0, 1000)
@@ -136,6 +165,8 @@ object Config {
             outlines = json.get("outlines")?.asBoolean ?: outlines
             showUndiscovered = json.get("showUndiscovered")?.asBoolean ?: showUndiscovered
             announce = json.get("announce")?.asBoolean ?: announce
+            json.getAsJsonArray("sendOff")?.let { array -> sendOff = array.mapNotNull { StructureType.byId(it.asString) }.toSet() }
+            json.getAsJsonArray("receiveOff")?.let { array -> receiveOff = array.mapNotNull { StructureType.byId(it.asString) }.toSet() }
             spawnBoxesOnMap = json.get("spawnBoxesOnMap")?.asBoolean ?: spawnBoxesOnMap
             spawnBoxesInWorld = json.get("spawnBoxesInWorld")?.asBoolean ?: spawnBoxesInWorld
             iconScale = (json.get("iconScale")?.asFloat ?: iconScale).coerceIn(MIN_SCALE, MAX_SCALE)
@@ -145,6 +176,8 @@ object Config {
             discoverDistance = (json.get("discoverDistance")?.asInt ?: discoverDistance).coerceAtLeast(DISCOVER_ALL)
         } catch (e: Exception) {
             Log.error("Could not read $path; using the defaults", e)
+            // The next change of a setting saves over it.
+            SafeFiles.keepUnreadable(path)
         }
     }
 
@@ -168,6 +201,8 @@ object Config {
             json.addProperty("outlines", outlines)
             json.addProperty("showUndiscovered", showUndiscovered)
             json.addProperty("announce", announce)
+            json.add("sendOff", JsonArray().also { array -> sendOff.map { it.id }.sorted().forEach { array.add(it) } })
+            json.add("receiveOff", JsonArray().also { array -> receiveOff.map { it.id }.sorted().forEach { array.add(it) } })
             json.addProperty("spawnBoxesOnMap", spawnBoxesOnMap)
             json.addProperty("spawnBoxesInWorld", spawnBoxesInWorld)
             json.addProperty("iconScale", iconScale)
@@ -175,6 +210,7 @@ object Config {
             json.addProperty("discoverDistance", discoverDistance)
             json.addProperty("privateShareCommand", privateShareCommand)
             json.addProperty("bobbyCoverage", bobbyCoverage)
+            for ((name, value) in unknown) if (!json.has(name)) json.add(name, value)
             SafeFiles.writeString(path, GSON.toJson(json))
         } catch (e: Exception) {
             Log.error("Could not save $path", e)

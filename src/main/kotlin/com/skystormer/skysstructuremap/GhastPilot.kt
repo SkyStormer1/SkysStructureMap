@@ -2,12 +2,16 @@ package com.skystormer.skysstructuremap
 
 import com.mojang.blaze3d.vertex.VertexConsumer
 import net.minecraft.client.Minecraft
+import net.minecraft.network.chat.ClickEvent
+import net.minecraft.network.chat.Component
+import net.minecraft.util.Mth
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.world.entity.animal.equine.AbstractHorse
 import net.minecraft.world.entity.animal.happyghast.HappyGhast
 import net.minecraft.world.level.Level
 import org.joml.Matrix4f
+import java.util.concurrent.CancellationException
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
@@ -29,8 +33,8 @@ import kotlin.math.sqrt
  * forward alone) with the view turned to suit, high above the ground (a ghast as high as the
  * Nether lets it, well over the roof), and waits while the server is still sending the chunks round you. It lets go at once
  * when you press back, right or sneak, get off, take damage, the ghast takes damage, or you change
- * dimension. If you are disconnected while it flies, it carries on when you rejoin (within an
- * hour) and are back on the ghast.
+ * dimension. If you are disconnected while it flies, you are asked whether to carry on when you
+ * rejoin (within an hour) and are back on the ghast: it never starts by itself.
  */
 object GhastPilot {
 
@@ -156,10 +160,34 @@ object GhastPilot {
         return "Ghast autopilot on: planning the route first. " + startPlanning(minecraft)
     }
 
+    /** The command to stop: what it is doing, or would do next, is off. Says what came of it. */
+    fun stopAll() {
+        val waiting = resumeOn != null
+        resumeOn = null
+        val busy = planning
+        dropPlan()
+        when {
+            active -> stop("Ghast autopilot off")
+            busy -> Menus.tell("Stopped working out the ghast route")
+            waiting -> Menus.tell("Ghast autopilot: it will not ask to carry on")
+            else -> Menus.tell("The ghast autopilot is not flying")
+        }
+    }
+
+    /** Raised to let go of a route still being worked out: it is for a server since left, or not wanted any more. */
+    @Volatile
+    private var planRound = 0
+
+    private fun dropPlan() {
+        planRound++
+        planning = false
+        flyWhenPlanned = false
+    }
+
     fun stop(reason: String?) {
         if (!active) return
         active = false
-        flyWhenPlanned = false
+        dropPlan()
         Minecraft.getInstance().options.let {
             it.keyUp.setDown(false)
             it.keyLeft.setDown(false)
@@ -172,6 +200,16 @@ object GhastPilot {
     /** Takes the route off the map (and stops flying it). */
     fun clear() {
         stop(null)
+        dropPlan()
+        resumeOn = null
+        route = null
+    }
+
+    /** Another world of the server: a route keeps to the border of the one it was planned in, so it is let go of. */
+    fun worldChanged() {
+        if (route == null && !active && !planning) return
+        stop(if (active) "This is another world of the server now: autopilot off" else null)
+        dropPlan()
         route = null
     }
 
@@ -180,14 +218,19 @@ object GhastPilot {
     private var resumeUntil = 0L
     private var joinedTicks = 0
 
-    /** You left the server: if it was flying, it carries on when you come back (see [tickResume]). */
+    /** You left the server: if it was flying, you are asked whether to carry on when you come back (see [tickResume]). */
     fun disconnected() {
-        if (active) {
+        val flying = active
+        val asked = resumeOn
+        clear()
+        if (!flying) {
+            // Left again before being back on the ghast.
+            resumeOn = asked
+        } else {
             resumeOn = serverOf(Minecraft.getInstance())
             resumeUntil = System.currentTimeMillis() + RESUME_WITHIN_MILLIS
-            Log.info("Ghast autopilot: disconnected while flying; will carry on on rejoining {}", resumeOn)
+            Log.info("Ghast autopilot: disconnected while flying; will offer to carry on on rejoining {}", resumeOn)
         }
-        clear()
     }
 
     /** You joined a server: counts the time since, for [tickResume]. */
@@ -199,7 +242,8 @@ object GhastPilot {
 
     /**
      * Each tick after rejoining the server it was flying on: once you are back on the ghast and the
-     * world has had a moment to load, flies on, planning again from where you are.
+     * world has had a moment to load, asks whether to fly on. Never by itself: you may have left on
+     * purpose, or be on the ghast to go somewhere else.
      */
     private fun tickResume(minecraft: Minecraft) {
         val server = resumeOn ?: return
@@ -211,11 +255,17 @@ object GhastPilot {
         if (serverOf(minecraft) != server) return
         if (++joinedTicks < RESUME_AFTER_TICKS) return
         if (player.vehicle !is HappyGhast) {
-            if (joinedTicks == RESUME_AFTER_TICKS) Menus.tell("Ghast autopilot: get back on the ghast and it will carry on")
+            if (joinedTicks == RESUME_AFTER_TICKS) Menus.tell("Ghast autopilot: get back on the ghast to carry on")
             return
         }
         resumeOn = null
-        Menus.tell("Back on the ghast: " + start())
+        player.sendSystemMessage(
+            Component.literal("The ghast autopilot was flying when you left.  ").withStyle { it.withColor(0xAAAAAA) }.append(
+                Component.literal("[Carry on]").withStyle {
+                    it.withColor(COLOUR).withBold(true).withClickEvent(ClickEvent.RunCommand("/${StructureShare.COMMAND} ghast"))
+                }
+            )
+        )
     }
 
     private fun check(minecraft: Minecraft): String? {
@@ -225,7 +275,11 @@ object GhastPilot {
         BobbyCache.locate(minecraft, level).exceptionOrNull()?.let { return "Cannot find Bobby's saved chunks for this world: ${it.message}" }
         if (planning) return "Still planning the route"
         val border = level.worldBorder
-        if (RoundBorders.of(dimensionOf(minecraft)) == null && (border.maxX - border.minX > MAX_BORDER || border.maxZ - border.minZ > MAX_BORDER)) {
+        val round = RoundBorders.of(dimensionOf(minecraft))
+        if (round != null && round.radius * 2 > MAX_BORDER) {
+            return "The round border here is ${round.radius.toInt()} blocks to each side, too big to sweep: ${(MAX_BORDER / 2).toInt()} at most"
+        }
+        if (round == null && (border.maxX - border.minX > MAX_BORDER || border.maxZ - border.minZ > MAX_BORDER)) {
             return "The border here is ${(border.maxX - border.minX).toInt()} blocks across, too big to sweep; " +
                 "if the server's border is round, set it: /${StructureShare.COMMAND} ghast border <radius> [<x> <z>]"
         }
@@ -248,9 +302,11 @@ object GhastPilot {
         val player = minecraft.player ?: return "Join a world first"
         val dimension = dimensionOf(minecraft) ?: return "Join a world first"
         planning = true
+        val plan = ++planRound
+        val wanted = { plan == planRound }
         BobbyCoverage.readSoon()
         val border = level.worldBorder
-        val bounds = intArrayOf(border.minX.toInt(), border.maxX.toInt(), border.minZ.toInt(), border.maxZ.toInt())
+        val bounds = intArrayOf(Mth.floor(border.minX), Mth.ceil(border.maxX), Mth.floor(border.minZ), Mth.ceil(border.maxZ))
         val round = RoundBorders.of(dimension)
         val reach = serverReach(minecraft)
         val fromX = player.x
@@ -261,17 +317,20 @@ object GhastPilot {
             try {
                 var saved: Map<Long, IntArray>? = null
                 for (i in 0 until PLAN_WAIT_TRIES) {
+                    if (!wanted()) return@Thread
                     Thread.sleep(PLAN_WAIT_MILLIS)
                     if (BobbyCoverage.readAt > asked) {
                         saved = BobbyCoverage.saved(dimension)
                         break
                     }
                 }
-                val planned = (saved ?: BobbyCoverage.saved(dimension))?.let { lanes(dimension, it, bounds, round, reach, fromX, fromZ) }
-                Minecraft.getInstance().execute { planned(planned) }
-            } catch (e: Exception) {
-                Log.warn("Ghast autopilot could not plan a route: {}", e.toString())
-                Minecraft.getInstance().execute { planned(null) }
+                val planned = (saved ?: BobbyCoverage.saved(dimension))?.let { lanes(dimension, it, bounds, round, reach, fromX, fromZ, wanted) }
+                Minecraft.getInstance().execute { if (wanted()) planned(planned) }
+            } catch (e: CancellationException) {
+                Log.info("Ghast route no longer wanted; let go of")
+            } catch (e: Throwable) {
+                Log.error("Ghast autopilot could not plan a route", e)
+                Minecraft.getInstance().execute { if (wanted()) planned(null) }
             }
         }, "Sky's Structure Map ghast route").apply {
             isDaemon = true
@@ -326,21 +385,23 @@ object GhastPilot {
      * left out first. A lane is split into runs where it crosses more than a view of what you have,
      * each run stops as soon as its last chunks are in view, and the runs are ordered nearest first,
      * then shortened. Lanes east to west and north to south, each shifted a few ways, are all tried
-     * and the shortest route kept.
+     * and the shortest route kept. Given up ([CancellationException]) once it is no longer [wanted].
      */
     internal fun lanes(
         dimension: String, saved: Map<Long, IntArray>, bounds: IntArray, round: RoundBorders.Border?, reach: Int, fromX: Double, fromZ: Double,
+        wanted: () -> Boolean = { true },
     ): Route {
+        fun check() { if (!wanted()) throw CancellationException() }
         var minX = Math.floorDiv(bounds[0], 16)
         var maxX = Math.floorDiv(bounds[1] - 1, 16)
         var minZ = Math.floorDiv(bounds[2], 16)
         var maxZ = Math.floorDiv(bounds[3] - 1, 16)
         if (round != null) {
             val chunks = ((round.radius + EDGE) / 16).toInt() + 1
-            minX = maxOf(minX, Math.floorDiv(round.x.toInt(), 16) - chunks)
-            maxX = minOf(maxX, Math.floorDiv(round.x.toInt(), 16) + chunks)
-            minZ = maxOf(minZ, Math.floorDiv(round.z.toInt(), 16) - chunks)
-            maxZ = minOf(maxZ, Math.floorDiv(round.z.toInt(), 16) + chunks)
+            minX = maxOf(minX, (Mth.floor(round.x) shr 4) - chunks)
+            maxX = minOf(maxX, (Mth.floor(round.x) shr 4) + chunks)
+            minZ = maxOf(minZ, (Mth.floor(round.z) shr 4) - chunks)
+            maxZ = minOf(maxZ, (Mth.floor(round.z) shr 4) + chunks)
         }
         val width = maxX - minX + 1
         val depth = maxZ - minZ + 1
@@ -348,6 +409,7 @@ object GhastPilot {
         var missing = 0
         var total = 0
         for (z in minZ..maxZ) {
+            check()
             for (x in minX..maxX) {
                 if (round != null && round.outside(x, z, EDGE)) continue
                 total++
@@ -374,7 +436,8 @@ object GhastPilot {
         var bestLength = Double.MAX_VALUE
         for (northSouth in listOf(false, true)) {
             for (shift in 0 until 2 * (reach + 1) + 1 step PHASE_STEP) {
-                val runs = runs(northSouth, shift, reach, minX, maxX, minZ, maxZ, round, ::isMissing)
+                check()
+                val runs = runs(northSouth, shift, reach, minX, maxX, minZ, maxZ, bounds, round, ::isMissing)
                 val order = nearestFirst(runs, fromX, fromZ)
                 shorten(order, fromX, fromZ)
                 val length = lengthOf(order, fromX, fromZ)
@@ -385,7 +448,8 @@ object GhastPilot {
             }
         }
         val order = best ?: ArrayList()
-        search(order, fromX, fromZ)
+        search(order, fromX, fromZ, wanted)
+        check()
         val points = ArrayList<Double>(order.size * 4)
         order.forEach { run -> run.forEach { points += it } }
         val loopStart = points.size / 2
@@ -403,7 +467,7 @@ object GhastPilot {
      * block x, z of its two ends.
      */
     private fun runs(
-        northSouth: Boolean, shift: Int, reach: Int, minX: Int, maxX: Int, minZ: Int, maxZ: Int, round: RoundBorders.Border?,
+        northSouth: Boolean, shift: Int, reach: Int, minX: Int, maxX: Int, minZ: Int, maxZ: Int, bounds: IntArray, round: RoundBorders.Border?,
         isMissing: (Int, Int) -> Boolean,
     ): ArrayList<DoubleArray> {
         val half = reach + 1
@@ -426,8 +490,8 @@ object GhastPilot {
                 val a = minOf(start, end)
                 val b = maxOf(start, end)
                 val across = middle * 16 + 8.0
-                val p = if (northSouth) clampInside(round, across, a * 16 + 8.0) else clampInside(round, a * 16 + 8.0, across)
-                val q = if (northSouth) clampInside(round, across, b * 16 + 8.0) else clampInside(round, b * 16 + 8.0, across)
+                val p = if (northSouth) clampInside(bounds, round, across, a * 16 + 8.0) else clampInside(bounds, round, a * 16 + 8.0, across)
+                val q = if (northSouth) clampInside(bounds, round, across, b * 16 + 8.0) else clampInside(bounds, round, b * 16 + 8.0, across)
                 out += doubleArrayOf(p.first, p.second, q.first, q.second)
                 start = Int.MAX_VALUE
                 end = Int.MIN_VALUE
@@ -465,8 +529,11 @@ object GhastPilot {
         return 2 + kotlin.math.ceil(sqrt((reach * reach - a * a).toDouble().coerceAtLeast(0.0))).toInt() - 1
     }
 
-    /** [x], [z] moved straight in towards the round border's middle if it is not [BORDER_MARGIN] inside it. */
-    private fun clampInside(round: RoundBorders.Border?, x: Double, z: Double): Pair<Double, Double> {
+    /** [x], [z] moved [BORDER_MARGIN] inside the game's border ([bounds]), and straight in towards the round one's middle, if it is not. */
+    private fun clampInside(bounds: IntArray, round: RoundBorders.Border?, atX: Double, atZ: Double): Pair<Double, Double> {
+        fun between(at: Double, from: Int, to: Int) = if (to - from <= 2 * BORDER_MARGIN) (from + to) / 2.0 else at.coerceIn(from + BORDER_MARGIN, to - BORDER_MARGIN)
+        val x = between(atX, bounds[0], bounds[1])
+        val z = between(atZ, bounds[2], bounds[3])
         if (round == null) return x to z
         val room = round.radius - BORDER_MARGIN
         val out = hypot(x - round.x, z - round.z)
@@ -498,8 +565,8 @@ object GhastPilot {
             val z2 = points[i * 2 + 3]
             val steps = maxOf(1, (hypot(x2 - x1, z2 - z1) / 4).toInt())
             for (k in 0..steps) {
-                val cx = Math.floorDiv((x1 + (x2 - x1) * k / steps).toInt(), 16)
-                val cz = Math.floorDiv((z1 + (z2 - z1) * k / steps).toInt(), 16)
+                val cx = Mth.floor(x1 + (x2 - x1) * k / steps) shr 4
+                val cz = Mth.floor(z1 + (z2 - z1) * k / steps) shr 4
                 if (cx == lastX && cz == lastZ) continue
                 lastX = cx
                 lastZ = cz
@@ -576,13 +643,13 @@ object GhastPilot {
      * best one so far, shortens that, and keeps it when it comes out shorter. Each try gets out of
      * what [shorten] alone cannot.
      */
-    private fun search(order: MutableList<DoubleArray>, fromX: Double, fromZ: Double) {
+    private fun search(order: MutableList<DoubleArray>, fromX: Double, fromZ: Double, wanted: () -> Boolean) {
         if (order.size < 8) return
         val random = java.util.Random(order.size.toLong())
         var best = order.toMutableList()
         var bestLength = lengthOf(best, fromX, fromZ)
         val until = System.currentTimeMillis() + SEARCH_MILLIS
-        while (System.currentTimeMillis() < until) {
+        while (System.currentTimeMillis() < until && wanted()) {
             val cuts = IntArray(3) { 1 + random.nextInt(best.size - 1) }.sorted()
             if (cuts[0] == cuts[1] || cuts[1] == cuts[2]) continue
             val tried = ArrayList<DoubleArray>(best.size)
@@ -693,7 +760,7 @@ object GhastPilot {
             val where = "${player.blockX} ${player.blockY} ${player.blockZ}"
             stop(null)
             Log.warn("Autopilot: off the Nether's roof at {}; disconnecting", where)
-            minecraft.disconnectFromWorld(net.minecraft.network.chat.Component.literal("Sky's Structure Map: fell off the Nether's roof at $where, so you were taken out of the game"))
+            minecraft.disconnectFromWorld(Component.literal("Sky's Structure Map: fell off the Nether's roof at $where, so you were taken out of the game"))
             return
         }
         if (options.keyDown.isDown || options.keyRight.isDown || options.keyShift.isDown) {
@@ -985,7 +1052,7 @@ object GhastPilot {
     private const val NETHER_CRUISE = 260.0
     private const val END_CRUISE = 120.0
     private const val NETHER_ROOF = 128.0
-    /** Wider than this (in blocks) without a round border, and the route would take far too long to work out. */
+    /** A border wider than this (in blocks), and the route would take far too long to work out. */
     private const val MAX_BORDER = 40_000.0
     /** The route's colour: a bright yellow, clear over land and sea. */
     private const val COLOUR = 0xFFE040

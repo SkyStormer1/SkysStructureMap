@@ -3,6 +3,7 @@ package com.skystormer.skysstructuremap
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.tags.BlockTags
+import net.minecraft.util.Mth
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Blocks
 import java.util.PriorityQueue
@@ -41,14 +42,19 @@ object RoofPath {
      * Where to head next from [x], [z] on the way to [toX], [toZ]: a point on the way found, as far
      * along it as can be seen straight from here. Null when there is no way there from here.
      */
-    fun steer(level: Level, x: Double, z: Double, toX: Double, toZ: Double, tick: Int): Pair<Double, Double>? {
-        val gx = Math.floorDiv(toX.toInt(), 1)
-        val gz = Math.floorDiv(toZ.toInt(), 1)
-        if (path == null || tick - plannedAt >= REPLAN_TICKS || abs(gx - goalX) + abs(gz - goalZ) > 8) {
+    fun steer(level: Level, x: Double, z: Double, toX: Double, toZ: Double, tick: Int): Pair<Double, Double>? =
+        steer({ bx, bz -> walkable(level, bx, bz) }, x, z, toX, toZ, tick)
+
+    /** [steer] over whatever [walkable] says of each block of the roof. */
+    internal fun steer(walkable: (Int, Int) -> Boolean, x: Double, z: Double, toX: Double, toZ: Double, tick: Int): Pair<Double, Double>? {
+        val gx = Mth.floor(toX)
+        val gz = Mth.floor(toZ)
+        // With no way found it is looked for no more often than with one.
+        if (goalX == Int.MIN_VALUE || tick - plannedAt >= REPLAN_TICKS || abs(gx - goalX) + abs(gz - goalZ) > 8) {
             plannedAt = tick
             goalX = gx
             goalZ = gz
-            find(level, Math.floorDiv(x.toInt(), 1), Math.floorDiv(z.toInt(), 1), gx, gz)
+            find(walkable, Mth.floor(x), Mth.floor(z), gx, gz)
         }
         val way = path ?: return null
         // The furthest point of the way within reach that can be gone to in a straight line.
@@ -68,24 +74,30 @@ object RoofPath {
             val px = way[i * 2] + 0.5
             val pz = way[i * 2 + 1] + 0.5
             if (hypot(px - fromX, pz - fromZ) > SIGHT) break
-            if (clear(level, fromX, fromZ, px, pz)) best = i
+            if (clear(walkable, fromX, fromZ, px, pz)) best = i
         }
         return (way[best * 2] + 0.5) to (way[best * 2 + 1] + 0.5)
     }
 
     /** Whether a horse can go in a straight line from one point to the other. */
-    private fun clear(level: Level, x1: Double, z1: Double, x2: Double, z2: Double): Boolean {
-        val steps = max(1, (hypot(x2 - x1, z2 - z1) * 2).toInt())
+    private fun clear(walkable: (Int, Int) -> Boolean, x1: Double, z1: Double, x2: Double, z2: Double): Boolean {
+        // A tenth of a block at a time, or the corner of a block by a hole is gone over unseen; each block once.
+        val steps = max(1, (hypot(x2 - x1, z2 - z1) * 10).toInt())
+        var lastX = Int.MIN_VALUE
+        var lastZ = Int.MIN_VALUE
         for (k in 0..steps) {
-            val x = x1 + (x2 - x1) * k / steps
-            val z = z1 + (z2 - z1) * k / steps
-            if (!roomy(level, Math.floorDiv(x.toInt(), 1), Math.floorDiv(z.toInt(), 1))) return false
+            val x = Mth.floor(x1 + (x2 - x1) * k / steps)
+            val z = Mth.floor(z1 + (z2 - z1) * k / steps)
+            if (x == lastX && z == lastZ) continue
+            lastX = x
+            lastZ = z
+            if (!roomy(walkable, x, z)) return false
         }
         return true
     }
 
     /** A* from [sx], [sz] to [gx], [gz] (or the nearest walkable block to it), within [WINDOW] blocks of the start. */
-    private fun find(level: Level, sx: Int, sz: Int, gxIn: Int, gzIn: Int) {
+    private fun find(walkable: (Int, Int) -> Boolean, sx: Int, sz: Int, gxIn: Int, gzIn: Int) {
         path = null
         val size = WINDOW * 2 + 1
         // The goal kept inside the window, along the way to it.
@@ -98,10 +110,18 @@ object RoofPath {
         }
         // Each block: 0 not looked at, 1 can be stood on with room, 2 cannot.
         val known = ByteArray(size * size)
+        // And each block by itself, with those just past the window: each is asked for by all round it.
+        val wide = size + 2
+        val whole = ByteArray(wide * wide)
+        fun whole(x: Int, z: Int): Boolean {
+            val i = (x - sx + WINDOW + 1) * wide + (z - sz + WINDOW + 1)
+            if (whole[i].toInt() == 0) whole[i] = if (walkable(x, z)) 1 else 2
+            return whole[i].toInt() == 1
+        }
         fun walk(x: Int, z: Int): Boolean {
             val i = (x - sx + WINDOW) * size + (z - sz + WINDOW)
             if (x - sx !in -WINDOW..WINDOW || z - sz !in -WINDOW..WINDOW) return false
-            if (known[i].toInt() == 0) known[i] = if (roomy(level, x, z)) 1 else 2
+            if (known[i].toInt() == 0) known[i] = if ((-1..1).all { dx -> (-1..1).all { dz -> whole(x + dx, z + dz) } }) 1 else 2
             return known[i].toInt() == 1
         }
         if (!walk(gx, gz)) {
@@ -172,8 +192,8 @@ object RoofPath {
     }
 
     /** Whether the horse can stand with its middle on [x], [z]: that block and all round it walkable. */
-    private fun roomy(level: Level, x: Int, z: Int): Boolean {
-        for (dx in -1..1) for (dz in -1..1) if (!walkable(level, x + dx, z + dz)) return false
+    private fun roomy(walkable: (Int, Int) -> Boolean, x: Int, z: Int): Boolean {
+        for (dx in -1..1) for (dz in -1..1) if (!walkable(x + dx, z + dz)) return false
         return true
     }
 

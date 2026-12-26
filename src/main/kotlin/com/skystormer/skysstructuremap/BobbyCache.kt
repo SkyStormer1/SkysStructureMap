@@ -55,8 +55,12 @@ object BobbyCache {
         val regionCount: Int get() = regions.values.sumOf { it.size }
     }
 
-    /** This server's cache, or why there is none, as a line to show. */
-    fun locate(minecraft: Minecraft, level: ClientLevel): Result<Found> {
+    /**
+     * This server's cache, or why there is none, as a line to show. Bobby keeps a server that was
+     * reset as another world: when it has none for the world you are in, the newest is another's, and
+     * only read when [newest] says so.
+     */
+    fun locate(minecraft: Minecraft, level: ClientLevel, newest: Boolean = true): Result<Found> {
         val root = minecraft.gameDirectory.toPath().resolve(".bobby")
         if (!Files.isDirectory(root)) return Result.failure(Missing("There is no Bobby cache in this game folder (no .bobby folder)"))
         val name = serverName(minecraft) ?: return Result.failure(Missing("Not on a server or in a single-player world"))
@@ -70,9 +74,14 @@ object BobbyCache {
         // world apart; only the world you are in now is wanted.
         val current = worldFolder(level)
         val chosen = saved.firstOrNull { it.name == current } ?: run {
-            val newest = saved.maxBy { Files.getLastModifiedTime(it).toMillis() }
-            if (saved.size > 1) notes.add("Bobby has ${saved.size} worlds saved for this server; reading the newest (${newest.name})")
-            newest
+            if (current != null && !newest) return Result.failure(Missing("Bobby has nothing saved of this world yet, only of ${saved.size} other world${if (saved.size == 1) "" else "s"} " +
+                "of this server (from before it was reset, say), whose structures may not be here. If you know it is the same world, " +
+                "/${StructureShare.COMMAND} bobby newest scans the newest"))
+            if (current == null && !newest && saved.size > 1) return Result.failure(Missing("Could not tell which of the ${saved.size} worlds Bobby saved of this server is this one. " +
+                "If you know it is the newest, /${StructureShare.COMMAND} bobby newest scans that"))
+            val latest = saved.maxBy { Files.getLastModifiedTime(it).toMillis() }
+            if (saved.size > 1) notes.add("Bobby has ${saved.size} worlds saved for this server; reading the newest (${latest.name})")
+            latest
         }
         val regions = LinkedHashMap<String, List<Path>>()
         for (dimension in DIMENSIONS) {

@@ -98,6 +98,8 @@ abstract class DockPanel(protected val screen: Screen, private val id: String, t
     private var cornerScale = 1f
     private var wantFront = false
     private var thumbGrab = 0.0
+    /** How many rows the panel was given when the drag began. */
+    private var startRows = 1
 
     /** The panel's unscaled width and height, as last laid out. */
     protected var baseWidth = 0
@@ -246,6 +248,7 @@ abstract class DockPanel(protected val screen: Screen, private val id: String, t
         r["x"] = x; r["y"] = y; r["w"] = width; r["h"] = height
         r["natural"] = naturalWidth()
         r["fixed"] = fixedHeight()
+        r["items"] = itemCount()
         afterLayout()
     }
 
@@ -394,6 +397,7 @@ abstract class DockPanel(protected val screen: Screen, private val id: String, t
         startX = event.x()
         startY = event.y()
         moved = false
+        startRows = record.int("rows")
     }
 
     /** In front of the other panels, as if just clicked. */
@@ -434,7 +438,11 @@ abstract class DockPanel(protected val screen: Screen, private val id: String, t
                 snapTo = findSnap(r.int("left"), r.int("top"))
             }
             Drag.SCROLL -> scrollTo(localY(my))
-            Drag.ROWS -> r["rows"] = floor(((my - y) / scale - listTop) / ROW).toInt().coerceIn(1, maxOf(1, minOf(itemCount(), MAX_ROWS)))
+            Drag.ROWS -> {
+                val at = floor(((my - y) / scale - listTop) / ROW).toInt()
+                // Below the last line of a short list, only more rows than it had: those it has no lines for are kept.
+                r["rows"] = (if (at >= itemCount()) maxOf(at, startRows) else at).coerceIn(1, MAX_ROWS)
+            }
             Drag.WIDTH -> {
                 val stack = stack()
                 val natural = sharedNatural(stack)
@@ -500,7 +508,10 @@ abstract class DockPanel(protected val screen: Screen, private val id: String, t
         val stack = stack()
         var size = snapScale(onto.float("scale"))
         var extra = onto.int("extra")
-        val rows = stack.map { it.int("rows") }.toIntArray()
+        // As many as each has lines for: a short list keeps the rows it was given for when it is long
+        // again. A panel of an older version does not say how many it has.
+        val wanted = stack.map { panel -> minOf(panel.int("rows"), maxOf(1, panel["items"] as? Int ?: panel.int("rows"))) }
+        val rows = wanted.toIntArray()
         val opens = stack.map { if (it === r) open else it.bool("open") }
         val fixed = stack.map { if (it === r) fixedHeight() else it.int("fixed") }
         val natural = sharedNatural(stack)
@@ -521,7 +532,7 @@ abstract class DockPanel(protected val screen: Screen, private val id: String, t
         stack.forEachIndexed { i, panel ->
             panel["scale"] = size
             panel["extra"] = extra
-            panel["rows"] = rows[i]
+            if (rows[i] < wanted[i]) panel["rows"] = rows[i]
         }
         val top = stack[0]
         top["left"] = minOf(top.int("x"), (screen.width - stackWidth()).toInt()).coerceAtLeast(0)
