@@ -22,6 +22,13 @@ class WorldsTest {
 
     private fun hut(id: String, world: String?) = Structure(id, StructureType.WITCH_HUT, OVERWORLD, box, 1L, world = world)
 
+    /** An add-on's structure goes by the game's blocks: read here, not by whichever test ran first. */
+    @BeforeEach
+    fun game() {
+        net.minecraft.SharedConstants.tryDetectVersion()
+        net.minecraft.server.Bootstrap.bootStrap()
+    }
+
     @BeforeEach
     fun open() = Worlds.open(mapOf(OVERWORLD to main))
 
