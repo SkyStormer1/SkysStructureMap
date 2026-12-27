@@ -8,6 +8,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
+import kotlin.io.path.name
 
 /**
  * Writing a file so that a crash or a full disk part-way through never leaves it half written: the
@@ -46,25 +47,23 @@ object SafeFiles {
     fun writeString(path: Path, text: String) = write(path, text.toByteArray(Charsets.UTF_8))
 
     /**
-     * Keeps a copy beside a file that could not be read, as `<name>.unreadable`, before the next save
-     * goes over it; never over a copy kept before.
+     * Copies [path] beside itself, named for when, so nothing in it is lost once it is written over.
+     * Answers the copy (an earlier one, when that holds the same), or null when it could not be made:
+     * then the file must not be written over.
      */
-    fun keepUnreadable(path: Path) {
-        try {
-            if (!Files.exists(path)) return
-            var copy = path.resolveSibling("${path.fileName}.unreadable")
-            var n = 1
-            while (Files.exists(copy)) {
-                if (Files.mismatch(copy, path) == -1L) return
-                copy = path.resolveSibling("${path.fileName}.unreadable${++n}")
-            }
-            Files.copy(path, copy)
-            Log.warn("{} could not be read; it is kept as {}", path, copy.fileName)
-        } catch (e: Exception) {
-            Log.error("Could not keep a copy of $path", e)
+    fun keepAside(path: Path): Path? = try {
+        val beginning = "${path.fileName}.unreadable-"
+        val earlier = Files.list(path.toAbsolutePath().parent).use { all -> all.filter { it.name.startsWith(beginning) }.toList() }
+            .firstOrNull { Files.mismatch(it, path) == -1L }
+        earlier ?: path.resolveSibling(beginning + System.currentTimeMillis()).also {
+            Files.copy(path, it)
+            Log.warn("Kept a copy of {} as {}", path.fileName, it.fileName)
         }
+    } catch (e: Exception) {
+        Log.error("Could not keep a copy of $path", e)
+        null
     }
 
     private const val MOVE_TRIES = 5
-    private const val MOVE_WAIT = 100L
+    private const val MOVE_WAIT = 50L
 }

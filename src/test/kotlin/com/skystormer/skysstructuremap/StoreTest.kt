@@ -214,14 +214,27 @@ class StoreTest {
     fun aFileThatCouldNotBeReadIsKeptBeside(@TempDir folder: Path) {
         val file = folder.resolve("settings.json")
         Files.writeString(file, "{ half")
-        SafeFiles.keepUnreadable(file)
-        SafeFiles.keepUnreadable(file)
-        SafeFiles.writeString(file, "{}")
+        val kept = SafeFiles.keepAside(file)!!
+        assertEquals(kept, SafeFiles.keepAside(file), "the same contents are kept once")
         Files.writeString(file, "{ other half")
-        SafeFiles.keepUnreadable(file)
-        assertEquals("{ half", Files.readString(folder.resolve("settings.json.unreadable")))
-        assertEquals("{ other half", Files.readString(folder.resolve("settings.json.unreadable2")))
+        Thread.sleep(5) // the copies are named for when
+        val other = SafeFiles.keepAside(file)!!
+        assertEquals("{ half", Files.readString(kept))
+        assertEquals("{ other half", Files.readString(other))
         assertEquals(3, Files.list(folder).use { it.count() })
+        assertNull(SafeFiles.keepAside(folder.resolve("gone.json")), "nothing kept: the file must not be written over")
+    }
+
+    /** Windows does not let a file be put in the place of one that is held open: a virus scanner's moment is waited out. */
+    @Test
+    fun aFileHeldOpenForAMomentIsStillSaved(@TempDir folder: Path) {
+        val file = folder.resolve("settings.json")
+        Files.writeString(file, "old")
+        val held = java.io.RandomAccessFile(file.toFile(), "r")
+        val letGo = Thread { Thread.sleep(60); held.close() }.also { it.start() }
+        SafeFiles.writeString(file, "new")
+        letGo.join()
+        assertEquals("new", Files.readString(file))
     }
 
     @Test

@@ -78,7 +78,11 @@ object RoundBorders {
 
     private val GSON = GsonBuilder().setPrettyPrinting().create()
 
+    /** The world whose file could be neither read nor copied aside: it is not written over this session. */
+    private var locked: String? = null
+
     private fun read(): Map<String, Border> {
+        locked = null
         val file = FabricLoader.getInstance().configDir.resolve("skysstructuremap").resolve("${key ?: return emptyMap()}.borders.json")
         if (!Files.exists(file)) return emptyMap()
         return try {
@@ -89,14 +93,15 @@ object RoundBorders {
             }
         } catch (e: Exception) {
             Log.error("Could not read $file; no round borders are set", e)
-            // Setting one saves over it.
-            SafeFiles.keepUnreadable(file)
+            // Setting one saves over it, if a copy of it could be kept.
+            if (SafeFiles.keepAside(file) == null) locked = key
             emptyMap()
         }
     }
 
     private fun save() {
         val name = key ?: return
+        if (name == locked) return Log.warn("The round borders of {} are not saved: the file there could not be read", name)
         val json = JsonObject()
         borders.toSortedMap().forEach { (dimension, b) ->
             json.add(dimension, JsonObject().also { o ->
