@@ -31,13 +31,15 @@
   },
   "mixins": [
     "skysstructuremap.mixins.json",
-    "skysstructuremap.minimap.mixins.json"
+    "skysstructuremap.minimap.mixins.json",
+    "skysstructuremap.settings.mixins.json"
   ],
   "depends": {
     "fabricloader": ">=${loader_version}",
     "fabric-api": "*",
     "fabric-language-kotlin": ">=${fabric_kotlin_version}",
     "xaeroworldmap": ">=1.46.1",
+    "cloth-config": ">=${cloth_config_version}",
     "minecraft": "${minecraft_version}",
     "java": ">=${java_version}"
   },

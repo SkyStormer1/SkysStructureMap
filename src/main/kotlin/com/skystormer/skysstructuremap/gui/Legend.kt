@@ -243,7 +243,7 @@ object Legend {
         private fun clicked(lx: Double, ly: Double): Click {
             if (ly < ROW) {
                 when {
-                    over(lx, setLeft, SET) -> Minecraft.getInstance().gui.setScreen(SettingsScreen(screen))
+                    over(lx, setLeft, SET) -> Minecraft.getInstance().gui.setScreen(SettingsScreen.create(screen))
                     over(lx, nearLeft, NEAR) -> { Config.showUndiscovered = !Config.showUndiscovered; Config.save() }
                     over(lx, boxLeft, BOX) -> { Config.outlines = !Config.outlines; Config.save() }
                     over(lx, hideLeft, HIDE) -> Config.toggleHide(types)

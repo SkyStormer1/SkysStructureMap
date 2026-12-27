@@ -22,6 +22,10 @@ repositories {
         name = "Terraformers"
         content { includeGroupAndSubgroups("com.terraformersmc") }
     }
+    maven("https://maven.shedaniel.me/") {
+        name = "Shedaniel"
+        content { includeGroupAndSubgroups("me.shedaniel") }
+    }
     maven("https://api.modrinth.com/maven") {
         name = "Modrinth"
         content { includeGroup("maven.modrinth") }
@@ -46,6 +50,12 @@ dependencies {
 
     modCompileOnly("com.terraformersmc:modmenu:${property("modmenu_version")}")
     modLocalRuntime("com.terraformersmc:modmenu:${property("modmenu_version")}")
+
+    // The settings screen is built with Cloth Config, which players install beside the mod (it is
+    // required in fabric.mod.json) rather than carried inside the jar.
+    modImplementation("me.shedaniel.cloth:cloth-config-fabric:${property("cloth_config_version")}") {
+        exclude(group = "net.fabricmc.fabric-api")
+    }
 
     compileOnly(files(xaeroLibJar()))
 
@@ -106,6 +116,7 @@ val resourceProperties = mapOf(
     "minecraft_version" to property("minecraft_version"),
     "loader_version" to property("loader_version"),
     "fabric_kotlin_version" to property("fabric_kotlin_version"),
+    "cloth_config_version" to property("cloth_config_version"),
     "java_version" to javaVersion.majorVersion,
 )
 
