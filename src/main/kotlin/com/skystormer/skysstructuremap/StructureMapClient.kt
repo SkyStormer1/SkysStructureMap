@@ -27,25 +27,32 @@ object StructureMapClient : ClientModInitializer {
     /** Shows or hides the spawn boxes in the world. Unbound until you pick a key in Controls. */
     private val spawnBoxesKey = KeyMapping(
         "key.skysstructuremap.spawn_boxes",
-        InputConstants.Type.KEYBOARD,
+        VersionCompat.KEYBOARD,
         InputConstants.UNKNOWN.value,
         KeyMapping.Category.register(Identifier.fromNamespaceAndPath("skysstructuremap", "structures")),
     )
 
     override fun onInitializeClient() {
+        Addons.load()
         Config.load()
+        Addons.each("Starting an add-on") { it.start() }
         KeyMappingHelper.registerKeyMapping(spawnBoxesKey)
         watchWorlds()
         watchChat()
         ClientChunkEvents.CHUNK_LOAD.register { level, chunk ->
             ChunkScanner.scan(level, chunk)
             BobbyCoverage.chunkLoaded(dimensionId(level), chunk.pos.x, chunk.pos.z)
+            Addons.each("An add-on's look at a chunk") { it.chunkLoaded(level, chunk) }
         }
         addLegendToTheMap()
         // Once every mod has added its blocks, and before you can join a world.
         ClientLifecycleEvents.CLIENT_STARTED.register { Tracker.warmUp() }
         // Closing the game straight from a world: what was found last is written first.
-        ClientLifecycleEvents.CLIENT_STOPPING.register { HookErrors.step("Closing the structures file") { StructureStore.stop() } }
+        ClientLifecycleEvents.CLIENT_STOPPING.register {
+            closeFiles()
+            HookErrors.step("Saving what is left") { StructureStore.stop() }
+            Saves.flush()
+        }
         ClientTickEvents.END_CLIENT_TICK.register { client -> tick(client) }
     }
 
@@ -61,6 +68,7 @@ object StructureMapClient : ClientModInitializer {
                 }
                 StructureStore.open(client)
                 RoundBorders.open(client)
+                Addons.each("Opening an add-on's files") { it.worldOpened(client) }
                 GhastPilot.joined()
             }
         }
@@ -75,7 +83,7 @@ object StructureMapClient : ClientModInitializer {
     /** Saves and lets go of everything kept for the world you were in, what was found first: whatever else fails, that is kept. */
     private fun leave() {
         HookErrors.step("Stopping the Bobby scan") { BobbyScan.stop(quietly = true) }
-        HookErrors.step("Closing the structures file") { StructureStore.close() }
+        closeFiles()
         HookErrors.step("Leaving the world") {
             RoundBorders.close()
             BobbyCoverage.clear()
@@ -86,6 +94,12 @@ object StructureMapClient : ClientModInitializer {
         HookErrors.clear()
         // Whatever was being saved is written before the game can close.
         Saves.flush()
+    }
+
+    /** Closes each file kept for a world, what was found first; one that fails does not keep the rest from being saved. */
+    private fun closeFiles() {
+        HookErrors.step("Closing the structures file") { StructureStore.close() }
+        Addons.each("Closing an add-on's files") { it.worldClosing() }
     }
 
     /** Keeps to the world the map mod is on. Another one picked while you stand there: all in sight is looked at anew, for that one. */
@@ -154,6 +168,7 @@ object StructureMapClient : ClientModInitializer {
                                             1
                                         })))))
                     }
+                    .apply { Addons.each("Adding an add-on's command") { extension -> extension.command()?.let { then(it) } } }
                     .then(ClientCommands.literal("paste").executes {
                         StructureShare.paste()
                         1
@@ -194,6 +209,7 @@ object StructureMapClient : ClientModInitializer {
             GhastPilot.stop("The ghast autopilot failed and let go; see the log")
             HookErrors.log("Ghast autopilot failed", e)
         }
+        Addons.each("An add-on's work") { it.tick(client) }
         while (spawnBoxesKey.consumeClick()) {
             Config.spawnBoxesInWorld = !Config.spawnBoxesInWorld
             Config.save()
@@ -221,7 +237,11 @@ object StructureMapClient : ClientModInitializer {
         }
         if (!markersAdded) {
             markersAdded = try {
-                Markers.register().also { if (it) Log.info("Markers added to Xaero's world map") }
+                Markers.register().also {
+                    if (!it) return@also
+                    Log.info("Markers added to Xaero's world map")
+                    Addons.each("Adding an add-on's to Xaero's world map") { extension -> extension.addToWorldMap() }
+                }
             } catch (e: Throwable) {
                 Log.error("Could not add structure markers to Xaero's world map", e)
                 true

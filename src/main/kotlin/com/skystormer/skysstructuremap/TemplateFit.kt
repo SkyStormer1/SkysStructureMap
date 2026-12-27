@@ -242,10 +242,6 @@ open class TemplateFit(
     private val report = ThreadLocal.withInitial { "" }
 
     /**
-     * The best-matching placement of one of the designs for [detection]'s blocks, or null for
-     * none. Only blocks [votes] accepts help choose it; every block of the design is checked after.
-     */
-    /**
      * The design that fits with one of these blocks standing exactly where one was seen, or null.
      *
      * Where a structure has blocks that only sit in a few spots of a design, each of those says
@@ -340,6 +336,10 @@ open class TemplateFit(
 
     private val anchorSpots = java.util.concurrent.ConcurrentHashMap<Block, List<Pair<Template, List<BlockPos>>>>()
 
+    /**
+     * The best-matching placement of one of the designs for [detection]'s blocks, or null for
+     * none. Only blocks [votes] accepts help choose it; every block of the design is checked after.
+     */
     fun fit(detection: Detection, level: BlockSource, votes: (Long) -> Boolean = { true }, accept: (Match) -> String? = { null }): Match? {
         if (templates.isEmpty() || detection.blocks.size < minBlocks) {
             lastReport = "${detection.blocks.size} blocks, too few"
@@ -432,13 +432,13 @@ open class TemplateFit(
         return best
     }
 
-    private var lastCheck: String
+    internal var lastCheck: String
         get() = checkReport.get()
         set(value) = checkReport.set(value)
 
     private val checkReport = ThreadLocal.withInitial { "" }
 
-    private fun check(template: Template, rotation: Rotation, origin: Long, level: BlockSource, minMatch: Double = MIN_MATCH): Match? {
+    internal fun check(template: Template, rotation: Rotation, origin: Long, level: BlockSource, minMatch: Double = MIN_MATCH): Match? {
         val ox = BlockPos.getX(origin)
         val oy = BlockPos.getY(origin)
         val oz = BlockPos.getZ(origin)

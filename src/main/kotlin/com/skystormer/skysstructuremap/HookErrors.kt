@@ -40,6 +40,14 @@ object HookErrors {
         }
     }
 
+    /** The answer of [action], asked while drawing or at any time: [otherwise] when it fails, asked again the next time. */
+    inline fun <T> ask(what: String, otherwise: T, action: () -> T): T = try {
+        action()
+    } catch (e: Throwable) {
+        log("$what failed", e)
+        otherwise
+    }
+
     @PublishedApi
     internal fun failed(feature: String, e: Throwable) {
         if (!off.add(feature)) return

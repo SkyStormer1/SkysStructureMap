@@ -10,6 +10,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.world.entity.animal.equine.AbstractHorse
 import net.minecraft.world.entity.animal.happyghast.HappyGhast
 import net.minecraft.world.level.Level
+import net.minecraft.world.level.border.WorldBorder
 import org.joml.Matrix4f
 import java.util.concurrent.CancellationException
 import kotlin.math.abs
@@ -275,8 +276,11 @@ object GhastPilot {
         BobbyCache.locate(minecraft, level).exceptionOrNull()?.let { return "Cannot find Bobby's saved chunks for this world: ${it.message}" }
         if (planning) return "Still planning the route"
         RoundBorders.notKnownYet(dimensionOf(minecraft))?.let { return it }
-        val border = level.worldBorder
-        val round = RoundBorders.of(dimensionOf(minecraft))
+        return tooBig(level.worldBorder, RoundBorders.of(dimensionOf(minecraft)))
+    }
+
+    /** Why nothing inside [round], or without one the game's own [border], can be swept; null when it can. */
+    private fun tooBig(border: WorldBorder, round: RoundBorders.Border?): String? {
         if (round != null && round.radius * 2 > MAX_BORDER) {
             return "The round border here is ${round.radius.toInt()} blocks to each side, too big to sweep: ${(MAX_BORDER / 2).toInt()} at most"
         }
@@ -302,13 +306,18 @@ object GhastPilot {
         val level = minecraft.level ?: return "Join a world first"
         val player = minecraft.player ?: return "Join a world first"
         val dimension = dimensionOf(minecraft) ?: return "Join a world first"
+        val border = level.worldBorder
+        val round = RoundBorders.of(dimension)
+        // The very border it is planned for: an add-on may know another one now than when it was [check]ed.
+        tooBig(border, round)?.let { why ->
+            stop(why)
+            return why
+        }
         planning = true
         val plan = ++planRound
         val wanted = { plan == planRound }
         BobbyCoverage.readSoon()
-        val border = level.worldBorder
         val bounds = intArrayOf(Mth.floor(border.minX), Mth.ceil(border.maxX), Mth.floor(border.minZ), Mth.ceil(border.maxZ))
-        val round = RoundBorders.of(dimension)
         val reach = serverReach(minecraft)
         val fromX = player.x
         val fromZ = player.z

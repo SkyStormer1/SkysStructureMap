@@ -13,15 +13,14 @@ object Waypoints {
 
     fun available(): Boolean = MapMods.xaeroMinimap
 
-    fun save(marker: Marker) {
-        Menus.say(
-            try {
-                add(marker)
-            } catch (e: Throwable) {
-                Log.error("Could not save ${marker.name} as a waypoint", e)
-                "Could not save the waypoint: ${e.message ?: e.javaClass.simpleName}"
-            }
-        )
+    fun save(marker: Marker) = Menus.say(make(marker))
+
+    /** Makes [marker] a waypoint, and says what came of it. */
+    fun make(marker: Marker): String = try {
+        add(marker)
+    } catch (e: Throwable) {
+        Log.error("Could not save ${marker.name} as a waypoint", e)
+        "Could not save the waypoint: ${e.message ?: e.javaClass.simpleName}"
     }
 
     private fun add(marker: Marker): String {

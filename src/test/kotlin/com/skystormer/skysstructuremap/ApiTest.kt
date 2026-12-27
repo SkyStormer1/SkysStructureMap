@@ -162,6 +162,20 @@ class ApiTest {
         assertFalse(StructureMapApi.isSame(a, ApiStructure("d", "jungle_temple", OVERWORLD, a.box, 4L)))
         assertFalse(StructureMapApi.isSame(a, ApiStructure("e", "desert_temple", NETHER, a.box, 5L)))
         assertFalse(StructureMapApi.isSame(a, ApiStructure("f", "no_such_kind", OVERWORLD, a.box, 6L)))
+        // One known whole is itself, though two such never are one; and only in its own dimension.
+        StructureStore.put(Structure("whole", StructureType.WITCH_HUT, OVERWORLD, Box(96, 67, -160, 103, 73, -152), 1L, exact = true))
+        try {
+            val whole = StructureMapApi.structure("whole")!!
+            assertTrue(StructureMapApi.isSame(whole, whole))
+            assertFalse(StructureMapApi.isSame(whole, ApiStructure("whole", "witch_hut", NETHER, whole.box, 1L)))
+            assertFalse(StructureMapApi.isSame(whole, ApiStructure("whole", "witch_hut", OVERWORLD, ApiBox(0, 0, 0, 2_000_000_000, 10, 10), 1L)))
+            // One saved in another of the server's worlds, beside one that does not say its world.
+            StructureStore.put(StructureStore.byId("whole")!!.copy(world = "other", exact = false))
+            val theirs = ApiStructure("theirs", "witch_hut", OVERWORLD, whole.box, 1L)
+            assertTrue(StructureMapApi.isSame(whole, theirs) && StructureMapApi.isSame(theirs, whole))
+        } finally {
+            StructureStore.drop("whole")
+        }
         assertEquals(a.withCompleted(true).completed, true)
         assertEquals(a, a.withCompleted(false))
         assertEquals(listOf(ApiPiece("x", a.box)), ApiStructure("g", "fortress", NETHER, a.box, 7L, pieces = listOf(ApiPiece("x", a.box))).pieces)

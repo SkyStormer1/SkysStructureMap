@@ -1,7 +1,6 @@
 package com.skystormer.skysstructuremap
 
 import net.minecraft.core.registries.Registries
-import net.minecraft.data.registries.VanillaRegistries
 import net.minecraft.resources.ResourceKey
 import net.minecraft.world.level.levelgen.structure.BuiltinStructureSets
 import net.minecraft.world.level.levelgen.structure.StructureSet
@@ -23,7 +22,7 @@ object Placement {
     /** A kind's square size and how far from the square's far edges it keeps, in chunks. */
     class Spread(val set: ResourceKey<StructureSet>, val spacing: Int, val separation: Int)
 
-    private val SETS = mapOf(
+    private val SETS = listOfNotNull(
         StructureType.VILLAGE to BuiltinStructureSets.VILLAGES,
         StructureType.OUTPOST to BuiltinStructureSets.PILLAGER_OUTPOSTS,
         StructureType.SHIPWRECK to BuiltinStructureSets.SHIPWRECKS,
@@ -32,16 +31,16 @@ object Placement {
         StructureType.JUNGLE_TEMPLE to BuiltinStructureSets.JUNGLE_TEMPLES,
         StructureType.WITCH_HUT to BuiltinStructureSets.SWAMP_HUTS,
         StructureType.MONUMENT to BuiltinStructureSets.OCEAN_MONUMENTS,
-        StructureType.ABANDONED_CAMP to BuiltinStructureSets.ABANDONED_CAMP,
+        VersionCompat.CAMP_STARTS?.let { StructureType.ABANDONED_CAMP to it },
         StructureType.IGLOO to BuiltinStructureSets.IGLOOS,
         // One set for both: a square holds a fortress or a bastion, not both.
         StructureType.FORTRESS to BuiltinStructureSets.NETHER_COMPLEXES,
         StructureType.BASTION to BuiltinStructureSets.NETHER_COMPLEXES,
-    )
+    ).toMap()
 
     private val spreads: Map<StructureType, Spread> by lazy {
         try {
-            val sets = VanillaRegistries.createWorldLookup().lookupOrThrow(Registries.STRUCTURE_SET)
+            val sets = VersionCompat.worldRules().lookupOrThrow(Registries.STRUCTURE_SET)
             SETS.mapNotNull { (type, key) ->
                 val placement = runCatching { sets.getOrThrow(key).value().placement() }.getOrNull() as? RandomSpreadStructurePlacement ?: return@mapNotNull null
                 type to Spread(key, placement.spacing(), placement.separation())

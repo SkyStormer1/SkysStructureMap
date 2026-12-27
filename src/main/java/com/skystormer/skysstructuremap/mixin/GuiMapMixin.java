@@ -37,7 +37,11 @@ public abstract class GuiMapMixin {
             require = 0
     )
     private void skysstructuremap$drawOutlines(
+            //? if >=26.4 {
+            /*GuiGraphicsExtractor graphics, CallbackInfo ci,
+            *///?} else {
             GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci,
+            //?}
             @Local(name = "matrix") Matrix4f matrix,
             @Local(name = "flooredCameraX") int flooredCameraX,
             @Local(name = "flooredCameraZ") int flooredCameraZ

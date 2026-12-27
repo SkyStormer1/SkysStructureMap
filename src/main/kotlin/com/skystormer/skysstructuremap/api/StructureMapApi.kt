@@ -147,6 +147,7 @@ object StructureMapApi {
      * structure could have, a dimension that is not an id, an empty id, outside a world, or while the
      * structures file could not be read and nothing can be saved. One the
      * player deleted is put on the map all the same, and [isDeleted] still says so: ask that first to leave those alone.
+     * One known whole ([Structure.exact]) keeps its box and pieces: only its completed tick changes.
      */
     @JvmStatic
     fun put(structure: ApiStructure): Boolean = put(structure, world = null)
@@ -166,7 +167,11 @@ object StructureMapApi {
         if (!given.box.isPossible() || !StructureShare.isDimension(given.dimension) || given.id.isBlank() || given.id == Menus.DELETED) return false
         val old = StructureStore.byId(given.id)
         // What this API does not pass on stays as it was: its world, and the player's own switch for its outline.
-        val s = if (old == null) given.copy(world = world) else given.copy(world = old.world, outlined = old.outlined, unknown = old.unknown)
+        val s = when {
+            old == null -> given.copy(world = world)
+            old.exact -> old.copy(completed = given.completed)
+            else -> given.copy(world = old.world, outlined = old.outlined, unknown = old.unknown)
+        }
         StructureStore.put(s)
         if (s.world != Worlds.of(s.dimension)) return true
         // It may already be in view but not visited: it is the saved one now, as a paste does.
@@ -210,8 +215,14 @@ object StructureMapApi {
      */
     @JvmStatic
     fun isSame(a: ApiStructure, b: ApiStructure): Boolean {
-        val x = fromApi(a) ?: return false
-        val y = fromApi(b) ?: return false
+        if (!a.box.toBox().isPossible() || !b.box.toBox().isPossible()) return false
+        // One saved here is matched as it is saved, those known whole and all; the other is then taken to be of the same world.
+        fun saved(s: ApiStructure) = StructureStore.byId(s.id)?.takeIf { it.type.id == s.kind && it.dimension == s.dimension }
+        val savedA = saved(a)
+        val savedB = saved(b)
+        if (savedA != null && savedA.id == savedB?.id) return true
+        val x = savedA ?: fromApi(a)?.copy(world = savedB?.world) ?: return false
+        val y = savedB ?: fromApi(b)?.copy(world = savedA?.world) ?: return false
         return x.box.isPossible() && y.box.isPossible() && StructureStore.sameSaved(x, y)
     }
 

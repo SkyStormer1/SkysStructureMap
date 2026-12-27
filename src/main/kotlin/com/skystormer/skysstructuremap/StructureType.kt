@@ -43,6 +43,9 @@ enum class StructureType(
         }.uppercase()
 
     companion object {
+        /** The kinds this version of the game generates. */
+        val inGame: List<StructureType> = entries.filter { it != ABANDONED_CAMP || VersionCompat.HAS_CAMPS }
+
         fun byId(id: String): StructureType? = entries.firstOrNull { it.id == id }
 
         /** The kinds added since settings began listing the kinds they knew ([newTo]). */

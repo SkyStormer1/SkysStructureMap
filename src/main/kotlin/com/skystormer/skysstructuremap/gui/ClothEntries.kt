@@ -10,6 +10,9 @@ import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.gui.components.events.GuiEventListener
 import net.minecraft.client.gui.narration.NarratableEntry
+//? if >=26.4 {
+/*import net.minecraft.client.gui.narration.NarrationTrigger
+*///?}
 import net.minecraft.network.chat.Component
 import net.minecraft.util.FormattedCharSequence
 import java.util.Optional
@@ -52,11 +55,19 @@ class ButtonsEntry(private val label: () -> Component, private val buttons: List
 
     override fun getDefaultValue(): Optional<Any> = Optional.empty()
 
+    //? if >=26.4 {
+    /*// Cloth Config 26.4 leaves the mouse and partial tick to the graphics, as Minecraft does.
+    override fun extractRenderState(
+        graphics: GuiGraphicsExtractor, index: Int, y: Int, x: Int, entryWidth: Int, entryHeight: Int, isHovered: Boolean,
+    ) {
+        super.extractRenderState(graphics, index, y, x, entryWidth, entryHeight, isHovered)
+    *///?} else {
     override fun extractRenderState(
         graphics: GuiGraphicsExtractor, index: Int, y: Int, x: Int, entryWidth: Int, entryHeight: Int,
         mouseX: Int, mouseY: Int, isHovered: Boolean, delta: Float,
     ) {
         super.extractRenderState(graphics, index, y, x, entryWidth, entryHeight, mouseX, mouseY, isHovered, delta)
+    //?}
         val minecraft = Minecraft.getInstance()
         val font = minecraft.font
         val name = displayedFieldName
@@ -85,13 +96,23 @@ class ButtonsEntry(private val label: () -> Component, private val buttons: List
             widget.x = left + i * (each + GAP)
             widget.y = y
             widget.width = if (i < widgets.size - 1) each else column - (each + GAP) * i
+            //? if >=26.4 {
+            /*widget.extractRenderState(graphics)
+            *///?} else {
             widget.extractRenderState(graphics, mouseX, mouseY, delta)
+            //?}
         }
     }
 
     override fun children(): List<GuiEventListener> = widgets
 
     override fun narratables(): List<NarratableEntry> = widgets
+
+    //? if >=26.4 {
+    /*// 26.4 asks every entry this; Cloth Config's own rows still leave it unanswered.
+    override fun narrationPriority(trigger: NarrationTrigger): NarratableEntry.NarrationPriority =
+        widgets.maxOfOrNull { it.narrationPriority(trigger) } ?: NarratableEntry.NarrationPriority.NONE
+    *///?}
 
     private companion object {
         const val ROW = 20
@@ -157,11 +178,19 @@ class StatusEntry(private val text: () -> String, private val colour: Int = STAT
 
     override fun getDefaultValue(): Optional<Any> = Optional.empty()
 
+    //? if >=26.4 {
+    /*// Cloth Config 26.4 leaves the mouse and partial tick to the graphics, as Minecraft does.
+    override fun extractRenderState(
+        graphics: GuiGraphicsExtractor, index: Int, y: Int, x: Int, entryWidth: Int, entryHeight: Int, isHovered: Boolean,
+    ) {
+        super.extractRenderState(graphics, index, y, x, entryWidth, entryHeight, isHovered)
+    *///?} else {
     override fun extractRenderState(
         graphics: GuiGraphicsExtractor, index: Int, y: Int, x: Int, entryWidth: Int, entryHeight: Int,
         mouseX: Int, mouseY: Int, isHovered: Boolean, delta: Float,
     ) {
         super.extractRenderState(graphics, index, y, x, entryWidth, entryHeight, mouseX, mouseY, isHovered, delta)
+    //?}
         val font = Minecraft.getInstance().font
         val now = cached.get()
         if (now != shown || entryWidth != shownWidth) {
@@ -182,6 +211,12 @@ class StatusEntry(private val text: () -> String, private val colour: Int = STAT
 
     override fun narratables(): List<NarratableEntry> = emptyList()
 
+    //? if >=26.4 {
+    /*// 26.4 asks every entry this; Cloth Config's own rows still leave it unanswered.
+    override fun narrationPriority(trigger: NarrationTrigger): NarratableEntry.NarrationPriority =
+        NarratableEntry.NarrationPriority.NONE
+    *///?}
+
     companion object {
         const val STATUS = 0xFFC8C8C8.toInt()
         const val HINT = 0xFF9EC5FE.toInt()
@@ -196,7 +231,7 @@ class StatusEntry(private val text: () -> String, private val colour: Int = STAT
  * clicked a second time, or after its Reset: it lets go of the row it holds and takes hold of it
  * again, and the row does not hand that on to its box.
  */
-internal class GroupEntry(name: Component, rows: List<AbstractConfigListEntry<*>>, expanded: Boolean) :
+class GroupEntry(name: Component, rows: List<AbstractConfigListEntry<*>>, expanded: Boolean) :
     SubCategoryListEntry(name, rows, expanded) {
 
     override fun setFocused(listener: GuiEventListener?) {

@@ -16,7 +16,7 @@ import kotlin.math.hypot
 object RoundBorders {
 
     /** A circle of [radius] blocks round [x], [z]. */
-    class Border(val x: Double, val z: Double, val radius: Double) {
+    open class Border(val x: Double, val z: Double, val radius: Double) {
         /** Whether the middle of chunk [chunkX], [chunkZ] is past the border, with [margin] blocks to spare. */
         fun outside(chunkX: Int, chunkZ: Int, margin: Double = 0.0): Boolean =
             hypot(chunkX * 16 + 8 - x, chunkZ * 16 + 8 - z) > radius + margin
@@ -25,8 +25,11 @@ object RoundBorders {
     private var key: String? = null
     private var borders: Map<String, Border> = emptyMap()
 
-    /** [dimension]'s round border on this server, if one is set. */
-    fun of(dimension: String?): Border? = dimension?.let { borders[Worlds.key(it)] }
+    /** [dimension]'s round border on this server, if one is set: by hand, or else one an add-on knows of. */
+    fun of(dimension: String?): Border? =
+        dimension?.let { byHand(it) ?: Addons.extensions.firstNotNullOfOrNull { extension -> HookErrors.ask("An add-on's round border", null) { extension.roundBorder(it) } } }
+
+    private fun byHand(dimension: String): Border? = borders[Worlds.key(dimension)]
 
     /** What to say while it is not known which world this is, and so which of the borders set for [dimension] counts; null once it is, or with none set for it. */
     fun notKnownYet(dimension: String?): String? =
@@ -71,9 +74,10 @@ object RoundBorders {
     /** Takes [dimension]'s border away. Says what came of it. */
     fun clear(dimension: String): String {
         if (!Worlds.settled) return NOT_KNOWN
-        if (of(dimension) == null) return "No round border is set for $dimension"
+        if (byHand(dimension) == null) return "No round border is set by hand for $dimension"
         borders = borders - Worlds.key(dimension)
-        return "The round border of $dimension is taken away; the ghast autopilot keeps to the game's own border" + save()
+        val saved = save()
+        return "The round border of $dimension is taken away" + (if (of(dimension) == null) "; the ghast autopilot keeps to the game's own border" else "") + saved
     }
 
     /** Kept by the world too: before that is known it would be another's border. */

@@ -14,7 +14,6 @@ import net.minecraft.nbt.NbtAccounter
 import net.minecraft.nbt.NbtIo
 import net.minecraft.nbt.NbtOps
 import net.minecraft.world.level.biome.Biome
-import net.minecraft.world.level.biome.BiomeManager
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
@@ -113,16 +112,9 @@ object BobbyCache {
 
     private val ESCAPER = PercentEscaper(".-_ ", false)
 
-    /**
-     * The folder Bobby files the world you are in under: named after the number the game gives
-     * clients for mixing biomes, as Bobby names it. Null when it cannot be read, and then the
-     * newest folder is taken.
-     */
+    /** The folder Bobby files the world you are in under. Null when that cannot be read, and then the newest folder is taken. */
     private fun worldFolder(level: ClientLevel): String? = try {
-        // Its one number field.
-        val field = BiomeManager::class.java.declaredFields.single { it.type == java.lang.Long.TYPE && !java.lang.reflect.Modifier.isStatic(it.modifiers) }
-        field.isAccessible = true
-        field.getLong(level.biomeManager).toString()
+        VersionCompat.bobbyWorld(level)
     } catch (e: Exception) {
         Log.warn("Could not tell which of Bobby's worlds is this one: {}", e.toString())
         null
@@ -154,11 +146,11 @@ object BobbyCache {
             return sections[index]?.getBlockState(x and 15, y and 15, z and 15) ?: AIR
         }
 
-        /** The biome at a block, as its id without `minecraft:`; biomes are kept per 4×4×4. */
+        /** The biome at a block, as its id without `minecraft:`. */
         fun biome(x: Int, y: Int, z: Int): String? {
             val index = (y shr 4) - minSectionY
             if (index < 0 || index >= sections.size) return null
-            return sections[index]?.getNoiseBiome((x and 15) shr 2, (y and 15) shr 2, (z and 15) shr 2)?.unwrapKey()?.map { it.identifier().path }?.orElse(null)
+            return sections[index]?.biomeAt(x and 15, y and 15, z and 15)
         }
     }
 

@@ -140,7 +140,7 @@ object Config {
         save()
     }
 
-    /** Settings this version does not know (a newer one's), written back as they were. */
+    /** Settings this version does not know (a newer one's, or an add-on's as last saved), written back as they were. */
     private var unknown: Map<String, JsonElement> = emptyMap()
 
     /** Set when the file could be neither read nor copied aside: it is not written over this session. */
@@ -171,6 +171,7 @@ object Config {
             announce = json.get("announce")?.asBoolean ?: announce
             json.getAsJsonArray("sendOff")?.let { array -> sendOff = array.mapNotNull { StructureType.byId(it.asString) }.toSet() }
             json.getAsJsonArray("receiveOff")?.let { array -> receiveOff = array.mapNotNull { StructureType.byId(it.asString) }.toSet() }
+            Addons.each("Reading an add-on's settings") { it.readSettings(json, StructureType.newTo(known)) }
             spawnBoxesOnMap = json.get("spawnBoxesOnMap")?.asBoolean ?: spawnBoxesOnMap
             spawnBoxesInWorld = json.get("spawnBoxesInWorld")?.asBoolean ?: spawnBoxesInWorld
             iconScale = (json.get("iconScale")?.asFloat ?: iconScale).coerceIn(MIN_SCALE, MAX_SCALE)
@@ -222,8 +223,11 @@ object Config {
             json.addProperty("discoverDistance", discoverDistance)
             json.addProperty("privateShareCommand", privateShareCommand)
             json.addProperty("bobbyCoverage", bobbyCoverage)
+            val ofAddons = Addons.settings().entrySet().filter { !json.has(it.key) }.associate { it.key to it.value }
+            for ((name, value) in ofAddons) json.add(name, value)
             for ((name, value) in unknown) if (!json.has(name)) json.add(name, value)
             SafeFiles.writeString(path, GSON.toJson(json))
+            unknown = unknown + ofAddons
         } catch (e: Exception) {
             Log.error("Could not save $path", e)
         }

@@ -1,8 +1,11 @@
 package com.skystormer.skysstructuremap
 
+//? if >=26.3 {
 import com.mojang.renderpearl.api.textures.GpuTextureView
+//?} else {
+/*import com.mojang.blaze3d.textures.GpuTextureView
+*///?}
 import com.mojang.blaze3d.vertex.BufferBuilder
-import net.minecraft.client.Minecraft
 import net.minecraft.resources.Identifier
 import org.joml.Matrix4f
 
@@ -24,11 +27,20 @@ object Icons {
     /** The loaded texture, or null (logged once) when it cannot be. */
     fun view(type: StructureType): GpuTextureView? = load(id(type))
 
-    /** The tick drawn beside a completed structure's icon. */
-    fun tickView(): GpuTextureView? = load(TICK)
+    /**
+     * Draws [marker]'s picture (its kind's, unless an add-on gave it one) in the middle of [pose], with the tick of a
+     * completed one. [begin] gives the buffer a picture is drawn in: each map has a kind of its own. False when the
+     * picture could not be loaded, or there is no buffer: something else is to be drawn then.
+     */
+    fun draw(marker: Marker, pose: Matrix4f, size: Float, begin: (GpuTextureView) -> BufferBuilder?): Boolean {
+        val view = marker.extra?.picture?.let(::load) ?: view(marker.type) ?: return false
+        quad(begin(view) ?: return false, pose, size, marker.alpha)
+        if (marker.completed) load(TICK)?.let(begin)?.let { tick(it, pose, size) }
+        return true
+    }
 
-    private fun load(id: Identifier): GpuTextureView? = try {
-        Minecraft.getInstance().textureManager.getTexture(id).textureView
+    fun load(id: Identifier): GpuTextureView? = try {
+        VersionCompat.textureView(id)
     } catch (e: Throwable) {
         if (!failed) {
             failed = true

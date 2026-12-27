@@ -32,8 +32,13 @@ public abstract class ClothColumnMixin {
     private int skysstructuremap$column = SettingsColumn.FULL;
 
     @Inject(method = "extractRenderState", at = @At("HEAD"), require = 0)
+    //? if >=26.4 {
+    /*private void skysstructuremap$narrowStart(GuiGraphicsExtractor graphics, int index, int y, int x, int entryWidth, int entryHeight,
+                                            boolean hovered, CallbackInfo ci) {
+    *///?} else {
     private void skysstructuremap$narrowStart(GuiGraphicsExtractor graphics, int index, int y, int x, int entryWidth, int entryHeight,
                                             int mouseX, int mouseY, boolean hovered, float delta, CallbackInfo ci) {
+    //?}
         skysstructuremap$column = SettingsColumn.of((AbstractConfigEntry<?>) (Object) this, entryWidth);
     }
 

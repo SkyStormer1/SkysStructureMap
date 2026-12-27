@@ -246,6 +246,14 @@ class WorldsTest {
     }
 
     @Test
+    fun aWorldNamedAsTheEndOfAFileKeepsItsOwn(@TempDir folder: Path) {
+        Files.writeString(folder.resolve("singleplayer-Test.json"), "mine")
+        Files.writeString(folder.resolve("singleplayer-Test.bin.json"), "that of the world called Test.bin")
+        WorldFiles.takeOver(folder, WorldFiles.ofSave("NewOne"), "singleplayer-Test", listOf("NewOne", "Another"))
+        assertEquals(listOf("singleplayer-NewOne.json", "singleplayer-Test.bin.json"), files(folder))
+    }
+
+    @Test
     fun aFileOfAnotherWorldIsNeverTaken(@TempDir folder: Path) {
         Files.writeString(folder.resolve("singleplayer-New_World.json"), "the first's")
         WorldFiles.takeOver(folder, WorldFiles.ofSave("New World (1)"), "singleplayer-New_World", listOf("New World", "New World (1)"))

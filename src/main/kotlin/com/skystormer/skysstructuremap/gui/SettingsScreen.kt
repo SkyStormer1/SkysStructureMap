@@ -5,6 +5,7 @@ import com.skystormer.skysstructuremap.BobbyCoverage
 import com.skystormer.skysstructuremap.BobbyScan
 import com.skystormer.skysstructuremap.ChunkScanner
 import com.skystormer.skysstructuremap.Config
+import com.skystormer.skysstructuremap.HookErrors
 import com.skystormer.skysstructuremap.StructureStore
 import com.skystormer.skysstructuremap.StructureType
 import com.skystormer.skysstructuremap.dimensionId
@@ -15,9 +16,9 @@ import java.lang.ref.WeakReference
 
 /**
  * The settings screen: what is in `config/skysstructuremap.json` and not on the legend, built with
- * Cloth Config, on three tabs. **Map**: what the maps show, and how big. **Finding**: how close counts
+ * Cloth Config. **Map**: what the maps show, and how big. **Finding**: how close counts
  * as discovering a structure, and Bobby's saved chunks. **Sharing**: private shares, and with an
- * add-on that shares structures which kinds go to friends and come from them.
+ * add-on that shares structures which kinds go to friends and come from them. An add-on's own tabs go before that one.
  *
  * A change waits for **Save**, and a box with something wrong in it turns red and holds Save back
  * until it is fixed. The buttons act at once. Opened from the legend's "Set" switch, or Mod Menu's cog.
@@ -59,8 +60,13 @@ object SettingsScreen {
         fun build(): Screen {
             mapTab()
             findingTab()
+            val added = ArrayList<SettingsTabs>()
+            Addons.each("Adding an add-on's settings") { extension -> extension.settingsTabs(this)?.let { it.add(); added += it } }
             sharingTab()
-            config.setSavingRunnable { Config.save() }
+            config.setSavingRunnable {
+                for (tabs in added) HookErrors.step("Saving an add-on's settings") { tabs.save() }
+                Config.save()
+            }
             return config.build()
         }
 
@@ -166,14 +172,14 @@ object SettingsScreen {
             if (Addons.sharing) {
                 +group("Send to friends", false) {
                     +hint("The kinds you find that friends get. Off takes back what was sent before.")
-                    for (type in StructureType.entries) {
+                    for (type in StructureType.inGame) {
                         +toggle(type.plural, "Send the ${type.plural.lowercase()} you find to friends.",
                             Config.isSent(type), type !in Config.DEFAULT_SHARE_OFF) { Config.setSent(type, it) }
                     }
                 }
                 +group("Take from friends", false) {
                     +hint("The kinds friends find that go on your map. Off also hides the ones already taken. Yours are never changed by a friend's.")
-                    for (type in StructureType.entries) {
+                    for (type in StructureType.inGame) {
                         +toggle(type.plural, "Add friends' ${type.plural.lowercase()} to your map.",
                             Config.isReceived(type), type !in Config.DEFAULT_SHARE_OFF) { Config.setReceived(type, it) }
                     }

@@ -7,7 +7,6 @@ package com.skystormer.skysstructuremap
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.world.level.block.Blocks
-import net.minecraft.world.level.material.Fluids
 
 /** The game's 20 shipwreck designs, each in eight woods. */
 object ShipwreckFit : TemplateFit(
@@ -696,8 +695,8 @@ object OceanRuinFit : TemplateFit(
     // granite; 27 such ruins in testing kept 5 to 8 of them, and were never tried.
     minBlocks = 5,
     // It stands on the sea floor, with the sea over it, and the sky where it reaches the surface.
-    open = { state, y -> state.fluidState.type.isSame(Fluids.WATER) || y >= SEA_LEVEL && state.isAir }, openTopOnly = true,
-    sea = { state -> state.fluidState.type.isSame(Fluids.WATER) },
+    open = { state, y -> state.fluidState.isWater || y >= SEA_LEVEL && state.isAir }, openTopOnly = true,
+    sea = { state -> state.fluidState.isWater },
     outOfSea = { origin, level -> OceanRuinFit.startsHere(origin, level) },
 ) {
     /**
@@ -727,7 +726,7 @@ object CampFit : TemplateFit(
     "abandoned_camp/tent",
     CAMP_BIOMES.flatMap { biome -> poolLocations("abandoned_camp/tent/$biome", "abandoned_camp/tent/") },
     anyWood = false,
-    votingKinds = setOf(Blocks.WOOL_STAIRS.white(), Blocks.STRAW_BED),
+    votingKinds = VersionCompat.CAMP_BLOCKS,
 ) {
     fun refusal(match: Match): String? = if (match.inChunk == (0 to 0)) null else "a tent off its chunk's corner"
 }

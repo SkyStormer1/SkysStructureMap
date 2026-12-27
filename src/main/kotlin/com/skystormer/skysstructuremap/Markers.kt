@@ -21,20 +21,24 @@ import xaero.map.gui.dropdown.rightclick.RightClickOption
 import java.text.DateFormat
 import java.util.Date
 
-/** Something on the map: a discovered [structure], or a [detection] recognised nearby but not visited. */
-class Marker(val structure: Structure?, val detection: Detection?) {
-    val type: StructureType = structure?.type ?: detection!!.type
-    val dimension: String = structure?.dimension ?: detection!!.dimension
-    val box: Box = structure?.box ?: detection!!.box!!
+/** Something on the map: a discovered [structure], a [detection] recognised nearby but not visited, or an add-on's [extra]. */
+class Marker(val structure: Structure?, val detection: Detection?, val extra: ExtraMarker? = null) {
+    val type: StructureType = structure?.type ?: detection?.type ?: extra!!.type
+    val dimension: String = structure?.dimension ?: detection?.dimension ?: extra!!.dimension
+    val box: Box = structure?.box ?: detection?.box ?: extra!!.box
     val discovered: Boolean get() = structure != null
+    /** How solid its icon is drawn: discovered ones fully, ones seen nearby faded. */
+    val alpha: Float get() = if (structure != null) 1f else extra?.alpha ?: 0.5f
     /** Boxes inside it that matter on their own (a fortress's pieces). */
     val pieces: List<Piece> get() = structure?.pieces ?: detection?.pieces ?: emptyList()
     /** This one's box is drawn even while outlines are off for everything. */
-    val outlined: Boolean get() = structure?.outlined ?: (detection!!.id in Markers.outlinedNearby)
+    val outlined: Boolean get() = structure?.outlined ?: (detection != null && detection.id in Markers.outlinedNearby)
     /** Marked as completed; only a discovered one can be. */
     val completed: Boolean get() = structure?.completed ?: false
-    val name: String get() = type.displayName
-    val y: Int get() = structure?.waypointY ?: waypointY(type, box)
+    // An add-on's are asked for here, once, where a failure is caught, and not in each of the places the maps read them.
+    val name: String = extra?.name ?: type.displayName
+    private val extraY: Int? = extra?.y
+    val y: Int get() = structure?.waypointY ?: extraY ?: waypointY(type, box)
 
     private var spawnBoxes: List<SpawnBoxes.Drawn>? = null
 
@@ -131,7 +135,6 @@ object Markers {
         return markers
     }
 
-
     fun mapDimension(): String? =
         WorldMapSession.getCurrentSession()?.mapProcessor?.mapWorld?.currentDimension?.dimId?.let { dimensionId(it) }
 
@@ -144,13 +147,14 @@ object Markers {
         var icons: MultiTextureRenderTypeRenderer? = null
     }
 
-    class Provider : ElementRenderProvider<Marker, Context>() {
+    /** The markers of one [layer] that are on screen: this mod's own, or an add-on's. */
+    class Provider(private val feature: String, private val layer: (String) -> List<Marker>) : ElementRenderProvider<Marker, Context>() {
         private val onScreen = OnScreen()
 
         override fun begin(location: ElementRenderLocation, context: Context) {
-            context.markers = HookErrors.guard(FEATURE, emptyList()) {
+            context.markers = HookErrors.guard(feature, emptyList()) {
                 val dimension = if (location == ElementRenderLocation.WORLD_MAP) mapDimension() else null
-                dimension?.let { onScreen.of(visibleIn(it), context.area) } ?: emptyList()
+                dimension?.let { onScreen.of(layer(it), context.area) } ?: emptyList()
             }
             context.next = 0
         }
@@ -164,7 +168,7 @@ object Markers {
         }
     }
 
-    class Reader : ElementReader<Marker, Context, Renderer>() {
+    class Reader(private val feature: String) : ElementReader<Marker, Context, Renderer>() {
         override fun isHidden(marker: Marker, context: Context): Boolean = false
         override fun getRenderX(marker: Marker, context: Context, partialTicks: Float): Double = (marker.box.minX + marker.box.maxX + 1) / 2.0
         override fun getRenderZ(marker: Marker, context: Context, partialTicks: Float): Double = (marker.box.minZ + marker.box.maxZ + 1) / 2.0
@@ -189,7 +193,7 @@ object Markers {
         override fun isRightClickValid(marker: Marker): Boolean = true
 
         override fun getTooltip(marker: Marker, context: Context, overMenu: Boolean): Tooltip =
-            Tooltip(HookErrors.guard(FEATURE, Component.literal(marker.name)) { describe(marker) })
+            Tooltip(HookErrors.guard(feature, Component.literal(marker.name)) { describe(marker) })
 
         override fun getRightClickOptions(marker: Marker, target: IRightClickableElement): ArrayList<RightClickOption> {
             val options = ArrayList<RightClickOption>()
@@ -201,12 +205,13 @@ object Markers {
         }
     }
 
-    class Renderer(context: Context, provider: Provider, reader: Reader) :
-        ElementRenderer<Marker, Context, Renderer>(context, provider, reader) {
+    /** Draws the markers of one [layer] at [order]. [feature] is what it is called should it fail: only that is switched off then. */
+    class Renderer(private val feature: String, private val order: Int, layer: (String) -> List<Marker>) :
+        ElementRenderer<Marker, Context, Renderer>(Context(), Provider(feature, layer), Reader(feature)) {
 
         // Xaero draws element layers in ascending order, later ones on top; its claims are 150 and
         // waypoints 200. Below those, so an icon never covers a waypoint.
-        override fun getOrder(): Int = ORDER
+        override fun getOrder(): Int = order
 
         // Xaero renders elements in two passes, shadows first ("pre"), going through all of them in
         // each; these have no shadows.
@@ -222,7 +227,7 @@ object Markers {
         override fun shouldBeDimScaled(): Boolean = false
 
         override fun preRender(info: ElementRenderInfo, buffers: XaeroBufferProvider, renderers: MultiTextureRenderTypeRendererProvider, pre: Boolean) {
-            HookErrors.guard(FEATURE) {
+            HookErrors.guard(feature) {
                 // Asked before the provider is for its elements. Worked out here, not left to the
                 // outlines' own hook: without that one Xaero was handed every structure there is.
                 val window = Minecraft.getInstance().window
@@ -234,7 +239,7 @@ object Markers {
         }
 
         override fun postRender(info: ElementRenderInfo, buffers: XaeroBufferProvider, renderers: MultiTextureRenderTypeRendererProvider, pre: Boolean) {
-            HookErrors.guard(FEATURE) {
+            HookErrors.guard(feature) {
                 context.icons?.let(renderers::draw)
                 buffers.endBatch()
             }
@@ -253,17 +258,12 @@ object Markers {
         ): Boolean {
             val pose = graphics.pose()
             pose.pushPose()
-            HookErrors.guard(FEATURE) {
+            HookErrors.guard(feature) {
                 pose.translate(partialX, partialY, 0.0)
                 pose.scale(scale, scale, 1f)
                 // A soft light square behind the icon while it is hovered.
                 if (hovered) graphics.fill(-half(), -half(), half(), half(), 0x70FFFFFF)
-                val renderer = context.icons
-                val view = Icons.view(marker.type)
-                if (renderer != null && view != null) {
-                    Icons.quad(renderer.begin(view), pose.last().pose(), size(), if (marker.discovered) 1f else 0.5f)
-                    if (marker.completed) Icons.tickView()?.let { Icons.tick(renderer.begin(it), pose.last().pose(), size()) }
-                } else {
+                if (!Icons.draw(marker, pose.last().pose(), size()) { context.icons?.begin(it) }) {
                     // The picture could not be loaded: the kind's colour, so the marker is still there.
                     graphics.fill(-half() + 2, -half() + 2, half() - 2, half() - 2, 0xFF000000.toInt())
                     graphics.fill(-half() + 3, -half() + 3, half() - 3, half() - 3, 0xFF000000.toInt() or (marker.type.colour and 0xFFFFFF))
@@ -277,7 +277,9 @@ object Markers {
     /** Registers with Xaero's world map, once it has started. */
     fun register(): Boolean {
         val handler = xaero.map.WorldMap.mapElementRenderHandler ?: return false
-        handler.add(Renderer(Context(), Provider(), Reader()))
+        // An add-on's go lower, so the icon of a structure found is always drawn over them.
+        for (extension in Addons.extensions) handler.add(Renderer("$FEATURE of ${Addons.nameOf(extension)}", ORDER - 1, extension::markersIn))
+        handler.add(Renderer(FEATURE, ORDER, ::visibleIn))
         return true
     }
 
@@ -285,12 +287,12 @@ object Markers {
         val box = marker.box
         val details = buildString {
             append("\n${box.centreX} ${marker.y} ${box.centreZ}")
-            append("\n${box.describeSize()}")
+            if (marker.extra == null) append("\n${box.describeSize()}")
             val structure = marker.structure
             if (structure != null) {
                 append("\nDiscovered ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(structure.discovered))}")
             } else {
-                append("\nSeen nearby, not visited yet")
+                append("\n${marker.extra?.about ?: "Seen nearby, not visited yet"}")
             }
             append("\nRight-click for options")
         }
@@ -307,6 +309,6 @@ object Markers {
      * scales): 26 (asked for as 2px bigger than 24) times the icon size setting.
      */
     fun size(): Float = ICON_SIZE * Config.iconScale
-    private fun half(): Int = (size() / 2).toInt()
+    fun half(): Int = (size() / 2).toInt()
     private const val ICON_SIZE = 26f
 }
