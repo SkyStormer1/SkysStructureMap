@@ -46,7 +46,7 @@ internal abstract class SettingsEntries(parent: Screen?, title: String) {
 
     /** Entries in a group that folds away, open to start with when [expanded]. */
     protected fun group(name: String, expanded: Boolean = true, rows: Rows.() -> Unit): AbstractConfigListEntry<*> =
-        entries.startSubCategory(Component.literal(name), Rows().apply(rows).all).setExpanded(expanded).build()
+        GroupEntry(Component.literal(name), Rows().apply(rows).all, expanded)
 
     // ---- Entries ----
 
