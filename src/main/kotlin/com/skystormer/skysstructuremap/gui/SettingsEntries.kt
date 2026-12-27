@@ -21,10 +21,16 @@ import kotlin.reflect.KMutableProperty0
  * switch, a slider, a text box, a button, a group. An entry takes its name and its tooltip, then
  * what it shows, its default (for its Reset button) and what Save does with a value that was changed.
  */
-internal abstract class SettingsEntries(parent: Screen?, title: String) {
+abstract class SettingsEntries private constructor(protected val config: ConfigBuilder) {
+
+    /** A settings screen of its own. */
+    constructor(parent: Screen?, title: String) : this(ConfigBuilder.create().setParentScreen(parent).setTitle(Component.literal(title)))
+
+    /** For an add-on's tabs on the same screen as [others]. */
+    constructor(others: SettingsEntries) : this(others.config)
+
 
     protected val minecraft: Minecraft = Minecraft.getInstance()
-    protected val config: ConfigBuilder = ConfigBuilder.create().setParentScreen(parent).setTitle(Component.literal(title))
     protected val entries = config.entryBuilder()
 
     // ---- Tabs and groups ----
@@ -115,7 +121,7 @@ internal abstract class SettingsEntries(parent: Screen?, title: String) {
     protected fun lines(text: String): Array<Component> =
         minecraft.font.splitter.splitLines(text, TIP_WIDTH, Style.EMPTY).map { Component.literal(it.string) }.toTypedArray()
 
-    internal companion object {
+    companion object {
         private const val TIP_WIDTH = 220
 
         private fun hundredths(share: Float): Int = (share * 100).roundToInt()
@@ -123,4 +129,12 @@ internal abstract class SettingsEntries(parent: Screen?, title: String) {
         /** The place in [steps] of the one nearest to [value]. */
         fun nearest(steps: List<Int>, value: Int): Int = steps.indices.minBy { abs(steps[it].toLong() - value) }
     }
+}
+
+/** The tabs an [com.skystormer.skysstructuremap.Extension] adds to the settings screen, made for one screen. */
+interface SettingsTabs {
+    fun add()
+
+    /** Save was pressed, and each entry has saved its own. */
+    fun save() {}
 }

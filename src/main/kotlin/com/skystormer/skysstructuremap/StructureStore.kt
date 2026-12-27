@@ -36,6 +36,12 @@ data class Structure(
     /** Marked as done (looted, cleared, whatever you count as done): a tick is drawn beside its icon. */
     val completed: Boolean = false,
     /**
+     * Its box and pieces are known whole, not worked out from what was seen: never grown, relabelled
+     * or joined with a neighbour (two fortresses can stand on top of each other), see
+     * [StructureStore.sameSaved]. Set by add-ons only.
+     */
+    val exact: Boolean = false,
+    /**
      * Ancient cities: the box of its centre piece, once seen; mineshafts: of its start room. Each
      * has one, and two can stand close enough that their boxes touch (mineshafts cross into each
      * other), so this is what tells them apart ([twoCentres]).
@@ -371,17 +377,6 @@ object StructureStore {
         dirty = true
     }
 
-    /**
-     * Takes a structure off the map without putting it on [deleted]: one an add-on put there and has
-     * since taken back (a friend's, say). Seen again, it is found as any other.
-     */
-    fun drop(id: String) {
-        val left = all.filter { it.id != id }
-        if (left.size == all.size) return
-        all = left
-        dirty = true
-    }
-
     /** The last one deleted, kept so a delete by accident can be undone (this session only). */
     private var lastDeleted: Structure? = null
 
@@ -393,6 +388,16 @@ object StructureStore {
         }
         all = all.filter { it.id != id }
         saveNow()
+    }
+
+    /**
+     * Takes a structure off the map without putting it on [deleted]: one an add-on put there and has
+     * since taken back (a friend's, say). Seen again, it is found as any other.
+     */
+    fun drop(id: String) {
+        if (all.none { it.id == id }) return
+        all = all.filter { it.id != id }
+        dirty = true
     }
 
     /**
@@ -568,7 +573,7 @@ object StructureStore {
     private val THINNED = setOf("before-bobby-scan", "before-joining-mineshafts")
     private const val BACKUPS_KEPT = 10
 
-    /** The server address as typed in the server list, or the single-player world's folder. */
+    /** The world you are in, as a person would name it and as its files are named: the server address as typed in the server list, or the single-player world's folder. */
     fun worldOf(minecraft: Minecraft): Pair<String, String>? {
         minecraft.currentServer?.ip?.let { address ->
             val name = address.trim().lowercase()
@@ -635,10 +640,18 @@ object StructureStore {
                 continue
             }
             val k = kept[index]
-            // An exact box (a monument, a wreck) stays as it was; the rest grow to cover both.
-            val box = if (Specs.of(s.type).reach == null) k.box else k.box.union(s.box)
-            kept[index] = k.copy(box = box, outlined = k.outlined || s.outlined, completed = k.completed || s.completed, centre = k.centre ?: s.centre,
-                pieces = k.pieces + s.pieces.filter { p -> k.pieces.none { it.box == p.box } })
+            val flags = { t: Structure -> t.copy(outlined = k.outlined || s.outlined, completed = k.completed || s.completed, discovered = minOf(k.discovered, s.discovered)) }
+            kept[index] = when {
+                // The box and pieces known whole stand; only the flags of the other copy are kept.
+                k.exact -> flags(k)
+                s.exact -> flags(s.copy(id = k.id))
+                // An exact box (a monument, a wreck) stays as it was; the rest grow to cover both.
+                else -> flags(k.copy(
+                    box = if (Specs.of(s.type).reach == null) k.box else k.box.union(s.box),
+                    centre = k.centre ?: s.centre,
+                    pieces = k.pieces + s.pieces.filter { p -> k.pieces.none { it.box == p.box } },
+                ))
+            }
             joined++
         }
         return kept to joined
@@ -664,10 +677,12 @@ object StructureStore {
      * piece of: the one whose room reaches over [JOIN_SHARE] of it or more (the game lays every piece
      * within that reach), else one also room-less within [JOIN_GAP] of it; while the two together are
      * no bigger than a mineshaft's box can be: as wide and high as a room's reach ([MineshaftPieces.reachOf]),
-     * and no wider than [JOIN_ACROSS] without a room (in testing the widest was 198 and the highest
-     * 45). Neither is cut to fit: what is seen of either stays marked. Never two that each
-     * have a room. One mineshaft split in two is worse than two joined: in testing, this took those
-     * saved in two or more pieces from 139 to 41, and marked more of their corridors. Answers the structures left and which
+     * and no wider than [JOIN_ACROSS] without a room (in testing the widest was 198 and
+     * the highest 45). Neither is cut to fit: what is seen of either stays marked. Never two that each
+     * have a room. One known whole ([Structure.exact]) keeps its box: a piece mostly inside it
+     * ([JOIN_INSIDE]) goes into it, bringing only its completed and outline marks. One mineshaft split in two is worse than
+     * two joined: in testing, this took those saved in two or more
+     * pieces from 139 to 41, and marked more of their corridors. Answers the structures left and which
      * ids went into which.
      */
     fun joinedMineshafts(structures: List<Structure>, dimension: String?, near: Box?): Pair<List<Structure>, Map<String, String>> {
@@ -695,7 +710,7 @@ object StructureStore {
                     cells.getOrPut(cellOf(cx, cz)) { ArrayList() }.add(i)
                 }
             }
-            val guests = shafts.filter { i -> list[i]?.let { !hasRoom(it) && (near == null || it.box.overlaps(near)) } == true }
+            val guests = shafts.filter { i -> list[i]?.let { !it.exact && !hasRoom(it) && (near == null || it.box.overlaps(near)) } == true }
                 .sortedBy { volume(list[it]!!.box) }
             for (g in guests) {
                 val guest = list[g] ?: continue
@@ -709,7 +724,14 @@ object StructureStore {
                 for (h in around) {
                     val other = list[h] ?: continue
                     if (h == g || other.place != guest.place) continue
-                    if (hasRoom(other)) {
+                    if (other.exact) {
+                        val share = shared(b, other.box).toDouble() / volume(b)
+                        if (share < JOIN_INSIDE || (rank == 3 && share <= score)) continue
+                        host = h
+                        rank = 3
+                        score = share
+                        joined = other.box
+                    } else if (hasRoom(other)) {
                         val reach = MineshaftPieces.reachOf(other.centre!!)
                         val share = shared(b, reach).toDouble() / volume(b)
                         val both = other.box.union(b)
@@ -730,7 +752,9 @@ object StructureStore {
                 }
                 if (host < 0) continue
                 val kept = list[host]!!
-                list[host] = kept.copy(box = joined!!, completed = kept.completed || guest.completed, outlined = kept.outlined || guest.outlined,
+                // One known whole keeps its box and all but the piece's completed and outline marks.
+                list[host] = if (kept.exact) kept.copy(completed = kept.completed || guest.completed, outlined = kept.outlined || guest.outlined)
+                else kept.copy(box = joined!!, completed = kept.completed || guest.completed, outlined = kept.outlined || guest.outlined,
                     discovered = minOf(kept.discovered, guest.discovered))
                 list[g] = null
                 into[guest.id] = kept.id
@@ -750,8 +774,46 @@ object StructureStore {
 
     private const val JOIN_GAP = 64
     private const val JOIN_SHARE = 0.3
+    private const val JOIN_INSIDE = 0.5
     private const val JOIN_ACROSS = MineshaftPieces.MOST_WIDE
     private const val CELL = 7
+
+    /**
+     * Whether two saved structures are one saved twice. By their boxes ([Specs.sameStructure]) when
+     * neither is [Structure.exact]; two exact ones are always two (fortresses can overlap); an exact one and one seen are one only when their pieces overlap.
+     */
+    fun sameSaved(a: Structure, b: Structure): Boolean {
+        if (a.type != b.type || a.dimension != b.dimension || a.world != b.world) return false
+        if (a.exact && b.exact) return false
+        if (a.exact || b.exact) return piecesOverlap(a, b)
+        return Specs.sameStructure(a.type, a.box, b.box) && !twoFortresses(a, b) && !twoCentres(a.centre, b.centre) && !twoMineshafts(a, b)
+    }
+
+    /**
+     * How many of the [pieces] of a group seen at [box] overlap [saved]'s own. A kind without
+     * pieces (an ancient city) counts as its box: 1 when the boxes overlap.
+     */
+    fun shared(saved: Structure, box: Box, pieces: List<Piece>): Int =
+        if (pieces.isEmpty() || saved.pieces.isEmpty()) (if (saved.box.overlaps(box)) 1 else 0)
+        else pieces.count { p -> saved.pieces.any { it.box.overlaps(p.box) } }
+
+    /**
+     * Whether a group seen at [box] with [pieces] may be [saved]. One known whole ([Structure.exact]) only when it shares some ([shared]): two fortresses can stand
+     * side by side or on top of each other, and a group of bricks seen across both must not be
+     * taken for either by distance alone.
+     */
+    fun mayBe(saved: Structure, box: Box, pieces: List<Piece>): Boolean = !saved.exact || shared(saved, box, pieces) > 0
+
+    /** Of the structures saved [near] a group seen at [box] with [pieces], the one it is ([mayBe]): the one sharing most with it. */
+    fun savedFor(box: Box, pieces: List<Piece>, near: List<Structure>): Structure? =
+        near.filter { mayBe(it, box, pieces) }.maxByOrNull { shared(it, box, pieces) }
+
+    /** Any piece of one overlapping any piece of the other; a structure without pieces counts as its box. */
+    private fun piecesOverlap(a: Structure, b: Structure): Boolean {
+        val pa = a.pieces.map { it.box }.ifEmpty { listOf(a.box) }
+        val pb = b.pieces.map { it.box }.ifEmpty { listOf(b.box) }
+        return pa.any { x -> pb.any { x.overlaps(it) } }
+    }
 
     /**
      * Whether two saved fortresses are certainly two: together they would hold more crossroads
@@ -787,11 +849,6 @@ object StructureStore {
             its != start && Placement.square(s.type, its.first, its.second) == square
         }
     }
-
-    /** Whether two saved structures are one saved twice: the same kind with boxes that are one ([Specs.sameStructure]), and not certainly two. */
-    fun sameSaved(a: Structure, b: Structure): Boolean =
-        a.type == b.type && a.dimension == b.dimension && a.world == b.world && Specs.sameStructure(a.type, a.box, b.box) &&
-            !twoFortresses(a, b) && !twoCentres(a.centre, b.centre) && !twoMineshafts(a, b)
 
     /** Whether [type] at [box] in [dimension] is one you deleted. */
     fun isDeleted(type: StructureType, dimension: String, box: Box, world: String? = Worlds.of(dimension)): Boolean =
@@ -861,6 +918,7 @@ object StructureStore {
         structure.variant?.let { addProperty("variant", it) }
         if (structure.outlined) addProperty("outlined", true)
         if (structure.completed) addProperty("completed", true)
+        if (structure.exact) addProperty("exact", true)
         structure.centre?.let { c -> add("centre", JsonArray().also { a -> listOf(c.minX, c.minY, c.minZ, c.maxX, c.maxY, c.maxZ).forEach(a::add) }) }
         structure.start?.let { (x, z) -> add("start", JsonArray().also { a -> a.add(x); a.add(z) }) }
         if (structure.pieces.isNotEmpty()) add("pieces", JsonArray().also { a ->
@@ -888,6 +946,7 @@ object StructureStore {
             variant = json.get("variant")?.asString,
             outlined = json.get("outlined")?.asBoolean ?: false,
             completed = json.get("completed")?.asBoolean ?: false,
+            exact = json.get("exact")?.asBoolean ?: false,
             // Only a help in telling cities apart: one that cannot be read is left out, not the city.
             centre = runCatching { json.getAsJsonArray("centre")?.map { it.asInt }?.takeIf { it.size == 6 } }.getOrNull()
                 ?.let { Box(it[0], it[1], it[2], it[3], it[4], it[5]) }?.takeIf { it.isPossible() },
@@ -904,5 +963,5 @@ object StructureStore {
 
     /** What this version knows of a file, and of a structure in it; the rest is kept as it is. */
     private val KNOWN = setOf("version", "main_worlds", "structures", "deleted")
-    private val KNOWN_OF_ONE = setOf("id", "type", "dimension", "box", "discovered", "world", "variant", "outlined", "completed", "centre", "start", "pieces")
+    private val KNOWN_OF_ONE = setOf("id", "type", "dimension", "box", "discovered", "world", "variant", "outlined", "completed", "exact", "centre", "start", "pieces")
 }

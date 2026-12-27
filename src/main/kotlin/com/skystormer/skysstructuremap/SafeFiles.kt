@@ -26,15 +26,13 @@ object SafeFiles {
             // On the disk before it takes the old one's place, or a power cut could leave neither.
             out.force(true)
         }
-        // Windows refuses while something else has the file open (a virus scanner, a backup): over in a moment.
-        for (i in 1..tries) {
-            try {
-                return move(temporary, path)
-            } catch (e: IOException) {
-                if (i == tries) throw e
-                Thread.sleep(MOVE_WAIT)
-            }
-        }
+        patiently(tries) { move(temporary, path) }
+    }
+
+    /** [action], tried again for a moment: Windows refuses while something else has the file open (a virus scanner, a backup). */
+    fun <T> patiently(tries: Int = MOVE_TRIES, action: () -> T): T {
+        for (i in 1 until tries) try { return action() } catch (e: IOException) { Thread.sleep(MOVE_WAIT) }
+        return action()
     }
 
     private fun move(from: Path, to: Path) {

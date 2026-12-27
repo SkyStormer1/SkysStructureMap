@@ -196,7 +196,7 @@ class StatusEntry(private val text: () -> String, private val colour: Int = STAT
  * clicked a second time, or after its Reset: it lets go of the row it holds and takes hold of it
  * again, and the row does not hand that on to its box.
  */
-internal class GroupEntry(name: Component, rows: List<AbstractConfigListEntry<*>>, expanded: Boolean) :
+class GroupEntry(name: Component, rows: List<AbstractConfigListEntry<*>>, expanded: Boolean) :
     SubCategoryListEntry(name, rows, expanded) {
 
     override fun setFocused(listener: GuiEventListener?) {

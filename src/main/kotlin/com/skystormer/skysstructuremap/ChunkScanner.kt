@@ -65,8 +65,7 @@ object ChunkScanner {
      * kinds with some). [sections] go up from [minSectionY]; a missing one is empty. The chunk is
      * the one starting at [baseX], [baseZ]. Used for the chunks the server sends and for those
      * Bobby saved ([BobbyScan]), from its own thread: nothing here is changed.
-     */
-    /**
+     *
      * Every section is read once for all the kinds: a block is looked up in what each state
      * stands for ([kindsOf]), rather than the section read again for each of some 30 kinds, which
      * read sections of planks or bricks block by block several times over.

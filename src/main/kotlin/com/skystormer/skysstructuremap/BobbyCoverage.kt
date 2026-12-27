@@ -32,7 +32,7 @@ import java.util.concurrent.Executors
  * session are tinted too: Bobby will have them. Without that the tint trailed a render distance
  * behind you.
  */
-object BobbyCoverage {
+object BobbyCoverage : MapLayer {
 
     val available: Boolean by lazy { FabricLoader.getInstance().isModLoaded("bobby") }
 
@@ -214,7 +214,7 @@ object BobbyCoverage {
      * The saved chunks of each region as few rectangles as is easy: runs along each row, and a run
      * carried down while the next row has the same one. A region Bobby has whole is one rectangle.
      */
-    internal fun rectanglesOf(regions: Map<Long, IntArray>): IntArray {
+    fun rectanglesOf(regions: Map<Long, IntArray>): IntArray {
         val out = ArrayList<Int>()
         for ((key, times) in regions) {
             val baseX = (key shr 32).toInt() * 32
@@ -243,45 +243,17 @@ object BobbyCoverage {
         return out.toIntArray()
     }
 
-    /** Draws the tint on Xaero's world map, under the structures; called from its drawing hook. */
-    fun drawWorldMap(dimension: String, buffer: VertexConsumer, matrix: Matrix4f, originX: Int, originZ: Int, area: Area) {
-        if (shown) draw(dimension, buffer, matrix, originX, originZ, area)
-    }
+    override val what get() = "Drawing Bobby's saved chunks"
+    override val active get() = shown
 
-    private var minimapFailed = false
+    /** The tint on Xaero's world map. */
+    override fun drawWorldMap(dimension: String, buffer: VertexConsumer, matrix: Matrix4f, originX: Int, originZ: Int, area: Area, blocksPerUnit: Float) =
+        draw(dimension, buffer, matrix, originX, originZ, area)
 
-    /** Set when the minimap's world-map path drew this frame, so its other path does not draw again. */
-    private var drawnFromWorldMap = false
-
-    /**
-     * Draws the tint on Xaero's minimap, from either of its two ways of drawing (see the minimap
-     * mixins); [fromWorldMap] says which. Only what is within [MINIMAP_REACH] of the middle.
-     */
-    @JvmStatic
-    fun drawMinimap(dimension: String?, matrix: Matrix4f, originX: Int, originZ: Int, buffer: VertexConsumer, fromWorldMap: Boolean) {
-        if (fromWorldMap) drawnFromWorldMap = true
-        if (!shown || dimension == null) return
-        try {
-            draw(dimension, buffer, matrix, originX, originZ,
-                Area(originX - MINIMAP_REACH, originZ - MINIMAP_REACH, originX + MINIMAP_REACH, originZ + MINIMAP_REACH))
-        } catch (e: Throwable) {
-            if (!minimapFailed) {
-                minimapFailed = true
-                Log.error("Could not draw Bobby's saved chunks on the minimap (logged once)", e)
-            }
-        }
-    }
-
-    /**
-     * Whether the minimap's own way of drawing (cave mode) should draw the tint this frame: not when
-     * the world-map way already did. Asked first so the buffer is only taken when it is needed.
-     */
-    @JvmStatic
-    fun minimapStillToDraw(): Boolean {
-        val drawn = drawnFromWorldMap
-        drawnFromWorldMap = false
-        return shown && !drawn
-    }
+    /** The tint on Xaero's minimap: only what is within [MINIMAP_REACH] of the middle. */
+    override fun drawMinimap(dimension: String, buffer: VertexConsumer, matrix: Matrix4f, originX: Int, originZ: Int) =
+        draw(dimension, buffer, matrix, originX, originZ,
+            Area(originX - MINIMAP_REACH, originZ - MINIMAP_REACH, originX + MINIMAP_REACH, originZ + MINIMAP_REACH))
 
     /** The rectangles in [area], tinted. Regions out of it are passed over whole. */
     private fun draw(dimension: String, buffer: VertexConsumer, matrix: Matrix4f, originX: Int, originZ: Int, area: Area) {

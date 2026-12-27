@@ -682,13 +682,14 @@ object Tracker {
             .filter { saved -> detection.type != StructureType.MINESHAFT || detection.partOf?.parts.orEmpty().none { it !== detection && it.storedId == saved.id } }
             .sortedByDescending { saved -> saved.centre != null && saved.centre == detection.centre }
         val saved = when {
-            detection.type == StructureType.FORTRESS && detection.pieces.isNotEmpty() -> fortressFor(detection, near)
+            detection.type == StructureType.FORTRESS && detection.pieces.isNotEmpty() ->
+                fortressFor(detection, near.filter { StructureStore.mayBe(it, box, detection.pieces) })
             // Mineshafts cross each other: only one it overlaps, the one it overlaps most.
             // One whose room is not in sight is another's only when it lies within that one's room's
             // reach: one beside it, taken for it, kept only what fell in that reach and was lost.
-            detection.type == StructureType.MINESHAFT -> near.filter { it.box.overlaps(box) && withinRoomOf(it, detection, box) }
+            detection.type == StructureType.MINESHAFT -> near.filter { it.box.overlaps(box) && StructureStore.mayBe(it, box, detection.pieces) && withinRoomOf(it, detection, box) }
                 .maxWithOrNull(compareBy<Structure> { it.centre != null && it.centre == detection.centre }.thenBy { it.box.overlapArea(box) })
-            else -> near.firstOrNull()
+            else -> StructureStore.savedFor(box, detection.pieces, near)
         }
         if (saved != null) {
             detection.storedId = saved.id
@@ -733,6 +734,8 @@ object Tracker {
 
     /** Grows a saved structure's box and pieces as more of it is seen. */
     private fun keepUpToDate(detection: Detection, stored: Structure, box: Box) {
+        // Known whole: nothing seen can improve on it.
+        if (stored.exact) return
         // More seen of a structure whose shape comes from what is seen makes its box bigger; an
         // exact box (a monument) can only get more certain. One that is a single design fitted (a
         // wreck, a ruined portal, an outpost's tower, an igloo) stays as first saved: designs alike
@@ -950,7 +953,7 @@ object Tracker {
             .joinToString(", ") { "${it.value} ${net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(it.key).path}" }
 
     /** The game designs a kind is matched against, when it is matched that way. */
-    private fun fitterFor(type: StructureType): TemplateFit? = when (type) {
+    internal fun fitterFor(type: StructureType): TemplateFit? = when (type) {
         StructureType.SHIPWRECK -> ShipwreckFit
         StructureType.OUTPOST -> WatchtowerFit
         StructureType.VILLAGE -> TownCentreFit

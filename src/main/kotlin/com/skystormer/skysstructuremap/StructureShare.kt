@@ -35,8 +35,12 @@ object StructureShare {
     private val encoder: Base64.Encoder = Base64.getUrlEncoder().withoutPadding()
     private val decoder: Base64.Decoder = Base64.getUrlDecoder()
 
-    /** What was shared: enough to make a saved structure. */
-    class Shared(val type: StructureType, val dimension: String, val box: Box, val variant: String?)
+    /** What was shared: enough to make a saved structure, or with [extra] something of an add-on's, never saved as one. */
+    class Shared(val type: StructureType, val dimension: String, val box: Box, val variant: String?, val extra: ExtraShare? = null) {
+        val name: String get() = extra?.names?.first() ?: type.displayName
+    }
+
+    private val extras: List<ExtraShare> get() = Addons.extensions.flatMap { it.shares }
 
     /** The chat line for [marker]: its name, where it is and its corners, readable to everyone. */
     fun message(marker: Marker): String = line(marker.name, marker.dimension, marker.box, marker.y)
@@ -49,6 +53,7 @@ object StructureShare {
         val json = JsonObject()
         json.addProperty("t", shared.type.id)
         json.addProperty("d", shared.dimension)
+        shared.extra?.let { json.addProperty(it.code, true) }
         val b = shared.box
         json.add("b", JsonArray().also { a -> listOf(b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ).forEach(a::add) })
         shared.variant?.let { json.addProperty("v", it) }
@@ -93,7 +98,8 @@ object StructureShare {
     private fun read(m: MatchResult): Shared? {
         val g = m.groupValues
         val named = g[1]
-        val type = names.firstOrNull { named.endsWith(it.displayName) } ?: return null
+        val extra = extras.firstOrNull { share -> share.names.any { named.endsWith(it) } }
+        val type = extra?.type ?: names.firstOrNull { named.endsWith(it.displayName) } ?: return null
         val n = (6..11).map { g[it].toIntOrNull() ?: return null }
         val box = Box(n[0], n[1], n[2], n[3], n[4], n[5])
         val dimension = when (g[5]) {
@@ -102,7 +108,7 @@ object StructureShare {
             "End" -> END
             else -> g[5].let { if (':' in it) it else "minecraft:$it" }
         }
-        return Shared(type, dimension, box, null).takeIf(::isValid)
+        return Shared(type, dimension, box, null, extra).takeIf(::isValid)
     }
 
     /**
@@ -128,6 +134,7 @@ object StructureShare {
             dimension = json.get("d").asString,
             box = Box(b[0], b[1], b[2], b[3], b[4], b[5]),
             variant = json.get("v")?.asString,
+            extra = extras.firstOrNull { json.has(it.code) },
         ).takeIf(::isValid)
     } catch (e: Exception) {
         null
@@ -154,14 +161,16 @@ object StructureShare {
         }
         val code = encode(shared)
         val b = shared.box
+        val extra = shared.extra?.let { it to it.marker(shared) }
         Minecraft.getInstance().gui.chatListener().handleSystemMessage(
             Component.literal("$said  ").append(
-                Component.literal("[Add to my map]").withStyle {
+                Component.literal(if (extra == null) "[Add to my map]" else "[Make a waypoint]").withStyle {
                     it.withColor(shared.type.colour and 0xFFFFFF).withBold(true)
                         .withClickEvent(ClickEvent.RunCommand("/$COMMAND $code"))
                         .withHoverEvent(HoverEvent.ShowText(Component.literal(
-                            "${shared.type.displayName}\n${b.centreX} ${waypointY(shared.type, b)} ${b.centreZ}\n" +
-                                "${b.describeSize()}\n${dimensionName(shared.dimension)}\nClick to put it on your map"
+                            "${shared.name}\n${b.centreX} ${extra?.second?.y ?: waypointY(shared.type, b)} ${b.centreZ}\n" +
+                                (if (extra == null) "${b.describeSize()}\n" else "") + "${dimensionName(shared.dimension)}\n" +
+                                (extra?.first?.about ?: "Click to put it on your map")
                         )))
                 }
             ),
@@ -170,10 +179,11 @@ object StructureShare {
         return false
     }
 
-    /** Adds a shared structure to your map, unless it is already there. Run by the add button. */
+    /** Adds a shared structure to your map, unless it is already there; an add-on's, as a waypoint. Run by the add button. */
     fun accept(code: String) {
         if (code == Menus.UNDO) return Menus.undo()
         val shared = decode(code) ?: return Menus.say("That structure code could not be read.")
+        shared.extra?.let { return Waypoints.save(it.marker(shared)) }
         whyNot()?.let { return Menus.say(it) }
         if (!add(shared)) return Menus.say("That ${shared.type.displayName} is already on your map.")
         Menus.say("Added the ${shared.type.displayName} to your ${dimensionName(shared.dimension)} map")
@@ -195,14 +205,21 @@ object StructureShare {
         val (found, unread) = readAll(text)
         var added = 0
         var there = 0
-        for (shared in found) if (add(shared)) added++ else there++
-        Log.info("Pasted {} structure(s): {} added, {} there already, {} not read", found.size, added, there, unread)
+        val waypoints = ArrayList<String>()
+        for (shared in found) {
+            val extra = shared.extra
+            if (extra != null) waypoints += Waypoints.make(extra.marker(shared))
+            else if (add(shared)) added++ else there++
+        }
+        Log.info("Pasted {} structure(s): {} added, {} there already, {} waypoint(s), {} not read", found.size, added, there, waypoints.size, unread)
         if (found.isEmpty() && unread == 0) return Menus.tell("No shared structures on the clipboard: copy a line like \"Village: 10 70 -20 (Overworld) · box -30 60 -60 to 50 90 20\"")
         val parts = ArrayList<String>()
         if (added > 0) parts += "added $added"
         if (there > 0) parts += "$there already on your map"
         if (unread > 0) parts += "$unread not understood"
-        Menus.tell("From the clipboard: " + parts.joinToString(", "))
+        if (parts.isNotEmpty()) Menus.tell("From the clipboard: " + parts.joinToString(", "))
+        // Each says for itself what became of it.
+        waypoints.forEach(Menus::tell)
     }
 
     /** Why nothing can be added just now; null if it can. */

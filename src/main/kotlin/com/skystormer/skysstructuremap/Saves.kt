@@ -19,9 +19,12 @@ object Saves {
     /** The last write asked for, waited on by [flush]. */
     @Volatile private var last: Future<*>? = null
 
-    /** Runs [write] on the writer, after everything asked before it. A failure is logged as [what], and [failed] told of it there. */
-    fun later(what: String, failed: () -> Unit = {}, write: () -> Unit) {
-        last = writer.submit {
+    /**
+     * Runs [write] on the writer, after everything asked before it. A failure is logged as [what],
+     * and [failed] told of it there. Answers what is done once it has run.
+     */
+    fun later(what: String, failed: () -> Unit = {}, write: () -> Unit): Future<*> {
+        val asked = writer.submit {
             try {
                 write()
             } catch (e: Exception) {
@@ -29,6 +32,8 @@ object Saves {
                 failed()
             }
         }
+        last = asked
+        return asked
     }
 
     /** Waits until everything asked so far is written: on leaving a world, and before a file is copied. */

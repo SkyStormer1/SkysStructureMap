@@ -1,5 +1,6 @@
 package com.skystormer.skysstructuremap.gui
 
+import com.skystormer.skysstructuremap.Addons
 import com.skystormer.skysstructuremap.Config
 import com.skystormer.skysstructuremap.HookErrors
 import com.skystormer.skysstructuremap.Icons
@@ -17,7 +18,7 @@ import java.lang.ref.WeakReference
 /**
  * The legend on Xaero's world map: a small see-through panel with one line per kind of structure
  * that can exist in the dimension the map is showing, with its icon and how many you have
- * discovered. Clicking a line shows or hides that kind.
+ * discovered. Clicking a line shows or hides that kind. Add-ons put switches and lines of their own on it.
  *
  * The header's switches hide every kind at once (and bring back just those), turn box outlines and
  * not-yet-visited structures on and off, and open the settings; with more kinds than lines, the list scrolls with the wheel. It is as wide as its text
@@ -33,10 +34,6 @@ object Legend {
     private const val OFF = 0xFF9A9A9A.toInt()
 
     private const val TITLE = "Structures"
-    private const val HIDE = "Hide"
-    private const val BOX = "Box"
-    private const val NEAR = "Near"
-    private const val SET = "Set"
     private const val FEATURE = "the legend"
 
     /** How wide a tooltip may be before it wraps onto another line. */
@@ -114,11 +111,64 @@ object Legend {
         private var kinds: List<StructureType> = emptyList()
         private var natural = 0
 
-        override fun itemCount() = types.size
+        /** The lines of the list: the kinds here, then those of add-ons. */
+        private val rows: List<LegendRow>
+            get() {
+                val types = types
+                val counts = foundCounts.of(StructureStore.inThisWorld)
+                val found = types.map { type ->
+                    val shown = Config.isShown(type)
+                    LegendRow(type.plural, Icons.id(type), counts[type] ?: 0, shown, "${if (shown) "Hide" else "Show"} ${type.plural.lowercase()} on the map") {
+                        Config.setShown(type, !shown)
+                    }
+                }
+                return if (Addons.extensions.isEmpty()) found else found + Addons.extensions.flatMap { it.legendRows(types, dimension) }
+            }
 
-        private fun switchWidth(label: String) = font().width(label) + 4
+        /** How many lines there were when last drawn; before that, one for each kind. */
+        private var lines = 0
 
-        private fun switchesWidth() = switchWidth(HIDE) + switchWidth(BOX) + switchWidth(NEAR) + switchWidth(SET) + 8
+        override fun itemCount() = maxOf(lines, types.size)
+
+        private val settings = LegendSwitch("Set", { false }, { "Settings: icon sizes, how close counts as discovering, sharing" }) {
+            Minecraft.getInstance().gui.setScreen(SettingsScreen.create(screen))
+        }
+
+        /** The switches at the right end of the header, left to right. */
+        private val switches: List<LegendSwitch> = listOf(
+            // Lit while every kind here is hidden.
+            LegendSwitch("Hide", { types.none { Config.isShown(it) } }, { hideTip(types) }) { Config.toggleHide(types) },
+            LegendSwitch("Box", Config::outlines, { "Box outlines for every structure: ${onOff(Config.outlines)}" }) {
+                Config.outlines = !Config.outlines
+                Config.save()
+            },
+            LegendSwitch("Near", Config::showUndiscovered, { "Structures seen nearby that you have not discovered yet, faded: ${onOff(Config.showUndiscovered)}" }) {
+                Config.showUndiscovered = !Config.showUndiscovered
+                Config.save()
+            },
+        ) + Addons.extensions.flatMap { it.legendSwitches } + settings
+
+        private fun switchWidth(switch: LegendSwitch) = font().width(switch.label) + 4
+
+        private fun switchesWidth() = switches.sumOf { switchWidth(it) + 2 }
+
+        /** Where the switches begin, from the left. */
+        private val switchesLeft get() = baseWidth - switchesWidth()
+
+        /** Every switch with its left edge. */
+        private inline fun eachSwitch(action: (LegendSwitch, Int) -> Unit) {
+            var left = switchesLeft
+            for (switch in switches) {
+                action(switch, left)
+                left += switchWidth(switch) + 2
+            }
+        }
+
+        /** The switch at [lx] in the header. */
+        private fun switchAt(lx: Double): LegendSwitch? {
+            eachSwitch { switch, left -> if (lx >= left && lx < left + switchWidth(switch)) return switch }
+            return null
+        }
 
         /** Wide enough for the header and for every line, with its count. */
         override fun naturalWidth(): Int {
@@ -126,77 +176,54 @@ object Legend {
             if (natural > 0) return natural
             val font = font()
             val header = 3 + font.width("- $TITLE") + 6 + switchesWidth()
-            val lines = types.maxOfOrNull { 13 + font.width(it.plural) + 8 + font.width("999") + 8 } ?: 0
+            val lines = types.maxOfOrNull { 13 + font.width(it.plural) + 8 + font.width("9999") + 8 } ?: 0
             return maxOf(header, lines).also { natural = it }
         }
 
         override fun afterLayout() {
-            offset = offset.coerceIn(0, maxOf(0, types.size - shownRows))
+            offset = offset.coerceIn(0, maxOf(0, itemCount() - shownRows))
         }
 
         fun scroll(amount: Double) {
             if (!open) return
-            offset = (offset - Math.signum(amount).toInt()).coerceIn(0, maxOf(0, types.size - shownRows))
+            offset = (offset - Math.signum(amount).toInt()).coerceIn(0, maxOf(0, itemCount() - shownRows))
         }
-
-        // The switches at the right end of the header, right to left.
-        private val setLeft get() = baseWidth - 2 - switchWidth(SET)
-        private val nearLeft get() = setLeft - 2 - switchWidth(NEAR)
-        private val boxLeft get() = nearLeft - 2 - switchWidth(BOX)
-        private val hideLeft get() = boxLeft - 2 - switchWidth(HIDE)
-
-        private fun over(lx: Double, left: Int, label: String) = lx >= left && lx < left + switchWidth(label)
 
         override fun drawLocal(graphics: GuiGraphicsExtractor, lx: Int, ly: Int, mouseX: Int, mouseY: Int, idle: Boolean, partialTick: Float) =
             HookErrors.guard(FEATURE) { draw(graphics, lx, ly, mouseX, mouseY, idle) }
 
         private fun draw(graphics: GuiGraphicsExtractor, lx: Int, ly: Int, mouseX: Int, mouseY: Int, idle: Boolean) {
-            val types = types
             val font = font()
 
             // Header
             val inside = lx in 0 until baseWidth
             val overHeader = inside && ly in 0 until ROW
-            val mx = lx.toDouble()
-            val overHide = overHeader && over(mx, hideLeft, HIDE)
-            val overBox = overHeader && over(mx, boxLeft, BOX)
-            val overNear = overHeader && over(mx, nearLeft, NEAR)
-            val overSet = overHeader && over(mx, setLeft, SET)
-            if (overHeader && lx < hideLeft - 1) graphics.fill(0, 0, hideLeft - 1, ROW, HOVER)
+            val overSwitch = if (overHeader) switchAt(lx.toDouble()) else null
+            if (overHeader && lx < switchesLeft - 1) graphics.fill(0, 0, switchesLeft - 1, ROW, HOVER)
             graphics.text(font, if (open) "- $TITLE" else "+ $TITLE", 3, 2, 0xFFFFFFFF.toInt(), false)
-            // Lit while every kind here is hidden.
-            switch(graphics, HIDE, hideLeft, types.none { Config.isShown(it) }, overHide)
-            switch(graphics, BOX, boxLeft, Config.outlines, overBox)
-            switch(graphics, NEAR, nearLeft, Config.showUndiscovered, overNear)
-            switch(graphics, SET, setLeft, false, overSet)
-            if (idle) {
-                when {
-                    overHide -> tooltip(graphics, hideTip(types), mouseX, mouseY)
-                    overBox -> tooltip(graphics, "Box outlines for every structure: ${onOff(Config.outlines)}", mouseX, mouseY)
-                    overNear -> tooltip(graphics, "Structures seen nearby that you have not discovered yet, faded: ${onOff(Config.showUndiscovered)}", mouseX, mouseY)
-                    overSet -> tooltip(graphics, "Settings: icon sizes, how close counts as discovering, sharing", mouseX, mouseY)
-                    overHeader -> tooltip(graphics, "Click to fold the legend away or open it. Drag to move it, or under another panel to dock it there.", mouseX, mouseY)
-                }
+            eachSwitch { switch, left -> draw(graphics, switch, left, switch === overSwitch) }
+            if (idle && overHeader) {
+                val tip = overSwitch?.tip?.invoke() ?: "Click to fold the legend away or open it. Drag to move it, or under another panel to dock it there."
+                tooltip(graphics, tip, mouseX, mouseY)
             }
             if (!open) return
 
             // One line per kind, scrolled.
-            val rows = shownRows
-            for (i in 0 until rows) {
-                val type = types.getOrNull(i + offset) ?: break
+            val rows = rows
+            lines = rows.size
+            for (i in 0 until shownRows) {
+                val row = rows.getOrNull(i + offset) ?: break
                 val top = listTop + i * ROW
-                val shown = Config.isShown(type)
                 val over = idle && inside && ly >= top && ly < top + ROW
-                if (over) graphics.fill(0, top, baseWidth, top + ROW, HOVER)
+                if (over && row.click != null) graphics.fill(0, top, baseWidth, top + ROW, HOVER)
                 // The same picture as on the map, faded when that kind is hidden.
-                graphics.blit(RenderPipelines.GUI_TEXTURED, Icons.id(type), 2, top + 1, 0f, 0f, 9, 9, 16, 16, 16, 16,
-                    if (shown) -1 else 0x60FFFFFF)
-                graphics.text(font, type.plural, 13, top + 2, if (shown) 0xFFFFFFFF.toInt() else OFF, false)
-                val count = (foundCounts.of(StructureStore.inThisWorld)[type] ?: 0).toString()
-                graphics.text(font, count, baseWidth - 3 - DockPanel.BAR - 3 - font.width(count), top + 2, if (shown) 0xFFD0D0D0.toInt() else OFF, false)
-                if (over) tooltip(graphics, "${if (shown) "Hide" else "Show"} ${type.plural.lowercase()} on the map", mouseX, mouseY)
+                val solid = if (row.faint) (if (row.shown) 0x90 else 0x40) else if (row.shown) 0xFF else 0x60
+                row.picture?.let { graphics.blit(RenderPipelines.GUI_TEXTURED, it, 2, top + 1, 0f, 0f, 9, 9, 16, 16, 16, 16, (solid shl 24) or 0xFFFFFF) }
+                graphics.text(font, row.label, if (row.picture == null) 3 else 13, top + 2, if (row.shown) 0xFFFFFFFF.toInt() else OFF, false)
+                val count = row.count?.toString() ?: ""
+                graphics.text(font, count, baseWidth - 3 - DockPanel.BAR - 3 - font.width(count), top + 2, if (row.shown) 0xFFD0D0D0.toInt() else OFF, false)
+                if (over) tooltip(graphics, row.tip, mouseX, mouseY)
             }
-
         }
 
         /** How many of each kind are saved, counted once per list rather than through all 25,000 for each line every frame. */
@@ -232,31 +259,23 @@ object Legend {
             DockPanel.tooltip(graphics, text, mouseX, mouseY, TOOLTIP_WIDTH)
         }
 
-        private fun switch(graphics: GuiGraphicsExtractor, label: String, left: Int, on: Boolean, hovered: Boolean) {
-            val font = font()
-            graphics.fill(left, 1, left + switchWidth(label), ROW - 1, if (on) 0x60FFFFFF else if (hovered) 0x30FFFFFF else 0x20FFFFFF)
-            graphics.text(font, label, left + 2, 2, if (on || label == SET) 0xFFFFFFFF.toInt() else OFF, false)
+        private fun draw(graphics: GuiGraphicsExtractor, switch: LegendSwitch, left: Int, hovered: Boolean) {
+            val on = switch.on()
+            graphics.fill(left, 1, left + switchWidth(switch), ROW - 1, if (on) 0x60FFFFFF else if (hovered) 0x30FFFFFF else 0x20FFFFFF)
+            graphics.text(font(), switch.label, left + 2, 2, if (on || switch === settings) 0xFFFFFFFF.toInt() else OFF, false)
         }
 
         override fun clickLocal(lx: Double, ly: Double): Click = HookErrors.guard(FEATURE, Click.DONE) { clicked(lx, ly) }
 
         private fun clicked(lx: Double, ly: Double): Click {
             if (ly < ROW) {
-                when {
-                    over(lx, setLeft, SET) -> Minecraft.getInstance().gui.setScreen(SettingsScreen.create(screen))
-                    over(lx, nearLeft, NEAR) -> { Config.showUndiscovered = !Config.showUndiscovered; Config.save() }
-                    over(lx, boxLeft, BOX) -> { Config.outlines = !Config.outlines; Config.save() }
-                    over(lx, hideLeft, HIDE) -> Config.toggleHide(types)
-                    // The title: a drag moves the legend, a click without one folds it (on release).
-                    else -> return Click.MOVE
-                }
+                // The title: a drag moves the legend, a click without one folds it (on release).
+                val switch = switchAt(lx) ?: return Click.MOVE
+                switch.click()
                 return Click.DONE
             }
-            val types = types
             val row = ((ly - listTop) / ROW).toInt()
-            types.getOrNull(row + offset)?.takeIf { row in 0 until shownRows }?.let { type ->
-                Config.setShown(type, !Config.isShown(type))
-            }
+            if (row in 0 until shownRows) rows.getOrNull(row + offset)?.click?.invoke()
             return Click.DONE
         }
 

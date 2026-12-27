@@ -3,7 +3,7 @@ package com.skystormer.skysstructuremap.mixin.minimap;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.skystormer.skysstructuremap.BobbyCoverage;
+import com.skystormer.skysstructuremap.MapLayers;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -14,7 +14,7 @@ import xaero.hud.minimap.module.MinimapSession;
 import xaero.map.MapProcessor;
 
 /**
- * Draws Bobby's saved chunks on Xaero's minimap when it draws its terrain from Xaero's World Map
+ * Draws the {@link MapLayers} on Xaero's minimap when it draws its terrain from Xaero's World Map
  * (whenever both are installed), into the overlay buffer it draws over the terrain. The same spot
  * Sky's Map Shapes draws its shapes.
  *
@@ -43,6 +43,6 @@ public abstract class SupportXaeroWorldmapMixin {
     ) {
         String dimension = mapProcessor.getMapWorld() == null || mapProcessor.getMapWorld().getCurrentDimension() == null
                 ? null : mapProcessor.getMapWorld().getCurrentDimension().getDimId().identifier().toString();
-        BobbyCoverage.drawMinimap(dimension, matrixStack.last().pose(), xFloored, zFloored, overlayBufferBuilder, true);
+        MapLayers.drawMinimap(dimension, matrixStack.last().pose(), xFloored, zFloored, overlayBufferBuilder, true);
     }
 }

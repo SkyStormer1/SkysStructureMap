@@ -171,6 +171,7 @@ object Config {
             announce = json.get("announce")?.asBoolean ?: announce
             json.getAsJsonArray("sendOff")?.let { array -> sendOff = array.mapNotNull { StructureType.byId(it.asString) }.toSet() }
             json.getAsJsonArray("receiveOff")?.let { array -> receiveOff = array.mapNotNull { StructureType.byId(it.asString) }.toSet() }
+            Addons.each("Reading an add-on's settings") { it.readSettings(json, StructureType.newTo(known)) }
             spawnBoxesOnMap = json.get("spawnBoxesOnMap")?.asBoolean ?: spawnBoxesOnMap
             spawnBoxesInWorld = json.get("spawnBoxesInWorld")?.asBoolean ?: spawnBoxesInWorld
             iconScale = (json.get("iconScale")?.asFloat ?: iconScale).coerceIn(MIN_SCALE, MAX_SCALE)
@@ -222,6 +223,7 @@ object Config {
             json.addProperty("discoverDistance", discoverDistance)
             json.addProperty("privateShareCommand", privateShareCommand)
             json.addProperty("bobbyCoverage", bobbyCoverage)
+            Addons.each("Saving an add-on's settings") { it.writeSettings(json) }
             for ((name, value) in unknown) if (!json.has(name)) json.add(name, value)
             SafeFiles.writeString(path, GSON.toJson(json))
         } catch (e: Exception) {

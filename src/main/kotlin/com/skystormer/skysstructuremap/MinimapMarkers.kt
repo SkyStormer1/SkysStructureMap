@@ -43,12 +43,13 @@ object MinimapMarkers {
     private fun dimension(context: Context): String? =
         context.dimension ?: Minecraft.getInstance().level?.let { dimensionId(it) }
 
-    class Provider : MinimapElementRenderProvider<Marker, Context>() {
+    /** The markers of one [layer] near enough to be on the minimap: this mod's own, or an add-on's. */
+    class Provider(private val layer: (String) -> List<Marker>) : MinimapElementRenderProvider<Marker, Context>() {
         private val onScreen = OnScreen()
 
         override fun begin(location: MinimapElementRenderLocation, context: Context) {
             context.markers = HookErrors.guard(FEATURE, emptyList()) {
-                dimension(context)?.let { onScreen.of(Markers.visibleIn(it), context.area) } ?: emptyList()
+                dimension(context)?.let { onScreen.of(layer(it), context.area) } ?: emptyList()
             }
             context.next = 0
         }
@@ -95,8 +96,11 @@ object MinimapMarkers {
         override fun shouldScaleBoxWithOptionalScale(): Boolean = true
     }
 
-    class Renderer(reader: Reader, provider: Provider, context: Context) :
+    class Renderer(reader: Reader, provider: Provider, context: Context, private val below: Boolean) :
         MinimapElementRenderer<Marker, Context>(reader, provider, context) {
+
+        // Xaero draws these in ascending order; an add-on's go just under the structures found.
+        override fun getOrder(): Int = if (below) super.getOrder() - 1 else super.getOrder()
 
         override fun shouldRender(location: MinimapElementRenderLocation): Boolean =
             location == MinimapElementRenderLocation.OVER_MINIMAP || location == MinimapElementRenderLocation.IN_MINIMAP
@@ -129,12 +133,7 @@ object MinimapMarkers {
             HookErrors.guard(FEATURE) {
                 pose.translate(partialX, partialY, 0.0)
                 pose.scale(scale, scale, 1f)
-                val renderer = context.icons
-                val view = Icons.view(marker.type)
-                if (renderer != null && view != null) {
-                    Icons.quad(renderer.begin(view), pose.last().pose(), size(), if (marker.discovered) 1f else 0.5f)
-                    if (marker.completed) Icons.tickView()?.let { Icons.tick(renderer.begin(it), pose.last().pose(), size()) }
-                } else {
+                if (!Icons.draw(marker, pose.last().pose(), size()) { context.icons?.begin(it) }) {
                     graphics.fill(-half() + 1, -half() + 1, half() - 1, half() - 1, 0xFF000000.toInt() or (marker.type.colour and 0xFFFFFF))
                 }
             }
@@ -146,7 +145,8 @@ object MinimapMarkers {
     /** Registers with Xaero's Minimap, once it has started. */
     fun register(): Boolean {
         val handler = HudMod.INSTANCE?.minimap?.overMapRendererHandler ?: return false
-        handler.add(Renderer(Reader(), Provider(), Context()))
+        for (extension in Addons.extensions) handler.add(Renderer(Reader(), Provider(extension::markersIn), Context(), below = true))
+        handler.add(Renderer(Reader(), Provider(Markers::visibleIn), Context(), below = false))
         return true
     }
 

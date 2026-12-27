@@ -19,6 +19,71 @@ class StoreTest {
 
     private val hut = Structure("hut-id", StructureType.WITCH_HUT, OVERWORLD, Box(96, 67, -160, 103, 73, -152), 1L)
 
+    private fun mineshaft(id: String, box: Box, exact: Boolean = false, room: Box? = null, completed: Boolean = false) =
+        Structure(id, StructureType.MINESHAFT, OVERWORLD, box, 5L, exact = exact, centre = room, completed = completed)
+
+    @Test
+    fun mineshaftsKnownWholeAreNeverChangedByJoining() {
+        val whole = mineshaft("whole", Box(0, -40, 0, 120, -10, 130), exact = true, room = Box(50, -30, 50, 57, -26, 57))
+        val other = mineshaft("other", Box(100, -40, 20, 220, -10, 150), exact = true, room = Box(160, -30, 80, 167, -26, 87))
+        val inside = mineshaft("inside", Box(10, -35, 10, 40, -30, 40))
+        val marked = mineshaft("marked", Box(60, -35, 60, 90, -30, 90), completed = true)
+        val (kept, into) = StructureStore.joinedMineshafts(listOf(whole, other, inside, marked), null, null)
+        assertEquals(whole.copy(completed = true), kept.single { it.id == "whole" }, "one known whole keeps its box, taking only the piece's completed mark")
+        assertEquals(other, kept.single { it.id == "other" }, "and two known whole are never joined")
+        assertEquals("whole", into["inside"], "a piece inside it goes into it")
+        assertEquals("whole", into["marked"], "and one marked completed too")
+    }
+
+    @Test
+    fun `a structure known whole is known as one when read, not kept as something a newer version saved`() {
+        val back = StructureStore.parse(StructureStore.write(StructureStore.Contents(listOf(west))))!!.structures.single()
+        assertTrue(back.exact)
+        assertTrue(back.unknown.isEmpty())
+    }
+
+    private fun fortress(id: String, box: Box, pieces: List<Box>, exact: Boolean, discovered: Long = 1L, completed: Boolean = false) =
+        Structure(id, StructureType.FORTRESS, NETHER, box, discovered, pieces = pieces.map { Piece("nebs", it) }, exact = exact, completed = completed)
+
+    // Two fortresses whose boxes overlap with pieces that do not.
+    private val west = fortress("west", Box(3, 48, -23, 157, 73, 202), listOf(Box(40, 60, 0, 44, 69, 18)), exact = true)
+    private val east = fortress("east", Box(56, 49, 50, 221, 67, 211), listOf(Box(100, 49, 100, 104, 58, 118)), exact = true)
+
+    @Test
+    fun twoFortressesKnownWholeAreNeverJoined() {
+        val (kept, joined) = StructureStore.joinDuplicates(listOf(west, east))
+        assertEquals(0, joined)
+        assertEquals(2, kept.size)
+    }
+
+    @Test
+    fun aCopySeenOfAnExactFortressGivesWayToIt() {
+        val seen = fortress("seen", Box(95, 49, 95, 110, 60, 120), listOf(Box(99, 49, 99, 103, 58, 117)), exact = false, discovered = 0L, completed = true)
+        val (kept, joined) = StructureStore.joinDuplicates(listOf(west, east, seen))
+        assertEquals(1, joined)
+        val e = kept.single { it.box == east.box }
+        assertEquals(east.pieces, e.pieces, "the pieces known whole stand")
+        assertTrue(e.exact && e.completed, "and the copy's tick is kept")
+        assertEquals(0L, e.discovered, "with the earlier discovery")
+    }
+
+    @Test
+    fun aGroupSeenIsTiedToTheFortressItsPiecesAreIn() {
+        val seenPieces = listOf(Piece("nebs", Box(100, 49, 100, 104, 58, 118)))
+        assertEquals("east", StructureStore.savedFor(Box(80, 48, 80, 120, 70, 130), seenPieces, listOf(west, east))?.id)
+        val elsewhere = listOf(Piece("nebs", Box(150, 49, 180, 154, 58, 198)))
+        assertNull(StructureStore.savedFor(Box(140, 48, 170, 160, 70, 200), elsewhere, listOf(west, east)),
+            "near both by distance, but in neither: a fortress of its own")
+    }
+
+    @Test
+    fun aCitySeenIsTiedToTheOneItOverlaps() {
+        val north = Structure("north", StructureType.ANCIENT_CITY, OVERWORLD, Box(0, -52, 0, 200, -22, 200), 1L, exact = true)
+        val south = Structure("south", StructureType.ANCIENT_CITY, OVERWORLD, Box(0, -52, 230, 200, -22, 430), 1L, exact = true)
+        assertEquals("south", StructureStore.savedFor(Box(50, -50, 300, 150, -30, 400), emptyList(), listOf(north, south))?.id)
+        assertEquals(0, StructureStore.joinDuplicates(listOf(north, south)).second, "two cities known whole stay two")
+    }
+
     @Test
     fun undoBringsTheLastDeleteBack() {
         StructureStore.put(hut)

@@ -1,12 +1,38 @@
 package com.skystormer.skysstructuremap
 
+import net.fabricmc.loader.api.FabricLoader
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Where add-ons plug in, inside this mod. Add-on mods call [api.StructureMapApi], never this: it
- * may change from one version to the next. With no add-on installed none of this does anything.
+ * may change from one version to the next. A mod built on top of this one is an [Extension]. With no
+ * add-on installed none of this does anything.
  */
 object Addons {
+
+    /** The name of the entrypoint an [Extension] is found by. */
+    const val ENTRYPOINT = "skysstructuremap:extension"
+
+    /** The mods built on this one, found by [load]. */
+    var extensions: List<Extension> = emptyList()
+        internal set
+
+    /** Finds the [extensions]. First of all as the game starts: they have settings to be read too. */
+    fun load() {
+        extensions = FabricLoader.getInstance().getEntrypointContainers(ENTRYPOINT, Extension::class.java).mapNotNull { found ->
+            try {
+                found.entrypoint
+            } catch (e: Throwable) {
+                Log.error("${found.provider.metadata.id} could not be added on: it may be made for another version of this mod", e)
+                null
+            }
+        }
+    }
+
+    /** Asks every extension in turn; [what] is being done, for the log should one fail. */
+    inline fun each(what: String, action: (Extension) -> Unit) {
+        for (extension in extensions) HookErrors.step(what) { action(extension) }
+    }
 
     /** Says whether a saved structure is left off the maps for now (a friend's, while friends' are hidden). */
     fun interface StructureHider {

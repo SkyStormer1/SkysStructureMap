@@ -1,7 +1,7 @@
 package com.skystormer.skysstructuremap.mixin.minimap;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.skystormer.skysstructuremap.BobbyCoverage;
+import com.skystormer.skysstructuremap.MapLayers;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -15,7 +15,7 @@ import xaero.hud.minimap.module.MinimapSession;
 import xaero.lib.client.graphics.XaeroBufferProvider;
 
 /**
- * Draws Bobby's saved chunks on Xaero's minimap however it drew its terrain: from the World Map's
+ * Draws the {@link MapLayers} on Xaero's minimap however it drew its terrain: from the World Map's
  * data ({@code SupportXaeroWorldmapMixin}) or from its own, as it does underground in cave mode.
  * This sits where the two meet, just before Xaero draws its chunk grid, and draws only when the
  * other did not this frame. The same spot Sky's Map Shapes uses.
@@ -38,8 +38,8 @@ public abstract class MinimapFBORendererMixin {
             boolean usingWorldMap, boolean rotate, int caveLayer, double playerX, double playerZ,
             boolean cave, XaeroBufferProvider buffers, CallbackInfo ci
     ) {
-        if (!BobbyCoverage.minimapStillToDraw()) return;
-        BobbyCoverage.drawMinimap(
+        if (!MapLayers.minimapStillToDraw()) return;
+        MapLayers.drawMinimap(
                 mapDimension == null ? null : mapDimension.identifier().toString(), matrixStack.last().pose(),
                 (int) Math.floor(renderPos.x), (int) Math.floor(renderPos.z),
                 buffers.getBuffer(CustomRenderTypes.MAP_CHUNK_OVERLAY), false

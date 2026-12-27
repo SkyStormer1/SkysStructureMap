@@ -17,6 +17,8 @@ object Outlines {
     private var hookRan = false
     private var failed = false
     private val onScreen = OnScreen()
+    /** What is on screen of each add-on's markers. */
+    private val extras by lazy { Addons.extensions.map { it to OnScreen() } }
 
     @JvmStatic
     fun drawWorldMap(mapProcessor: MapProcessor, matrix: Matrix4f, originX: Int, originZ: Int) {
@@ -37,15 +39,17 @@ object Outlines {
             val markers = onScreen.of(Markers.visibleIn(dimension), area).filter {
                 Config.outlines || it.outlined || (Config.spawnBoxesOnMap && SpawnBoxes.hasSpawns(it.type))
             }
-            if (markers.isEmpty() && !BobbyCoverage.shown && GhastPilot.route == null) return
+            val extra = extras.flatMap { (extension, near) -> near.of(extension.markersIn(dimension), area).filter { it.extra?.isOutlined(Config.outlines) == true } }
+            if (markers.isEmpty() && extra.isEmpty() && !MapLayers.active && GhastPilot.route == null) return
             val buffer = XaeroLib.INSTANCE.client.bufferProvider.getBuffer(CustomRenderTypes.MAP_COLOR_OVERLAY)
-            BobbyCoverage.drawWorldMap(dimension, buffer, matrix, originX, originZ, area)
+            MapLayers.drawWorldMap(dimension, buffer, matrix, originX, originZ, area, blocksPerUnit)
             val half = (LINE_WIDTH * blocksPerUnit / 2).toDouble()
             GhastPilot.drawWorldMap(dimension, buffer, matrix, originX, originZ, half)
-            if (markers.isEmpty()) return
             // Smaller than this on screen, a box is a dot under its icon: four bars each for nothing.
             val least = LEAST_SIZE * blocksPerUnit
             fun tooSmall(b: Box) = maxOf(b.sizeX, b.sizeZ) < least
+            fun outline(b: Box, colour: Int, alpha: Float) =
+                rectangle(buffer, matrix, b.minX.toDouble(), b.minZ.toDouble(), b.maxX + 1.0, b.maxZ + 1.0, half, originX, originZ, colour, alpha)
             for (marker in markers) {
                 if (tooSmall(marker.box)) continue
                 val alpha = if (marker.discovered) 1f else 0.45f
@@ -53,13 +57,13 @@ object Outlines {
                     for (drawn in marker.boxes) {
                         val b = drawn.box
                         if (tooSmall(b)) continue
-                        rectangle(buffer, matrix, b.minX.toDouble(), b.minZ.toDouble(), b.maxX + 1.0, b.maxZ + 1.0, half, originX, originZ, drawn.colour, alpha)
+                        outline(b, drawn.colour, alpha)
                     }
                 } else {
-                    val b = marker.box
-                    rectangle(buffer, matrix, b.minX.toDouble(), b.minZ.toDouble(), b.maxX + 1.0, b.maxZ + 1.0, half, originX, originZ, marker.type.colour, alpha)
+                    outline(marker.box, marker.type.colour, alpha)
                 }
             }
+            for (marker in extra) if (!tooSmall(marker.box)) outline(marker.box, marker.type.colour, marker.alpha)
         } catch (e: Throwable) {
             if (!failed) {
                 failed = true
@@ -79,7 +83,8 @@ object Outlines {
         bar(buffer, matrix, x2 - half, z1 + half, x2 + half, z2 - half, originX, originZ, colour, alpha)
     }
 
-    private fun bar(
+    /** A filled rectangle on the world map, in block coordinates, of [colour] (RGB) at [alpha]. */
+    fun bar(
         buffer: VertexConsumer, matrix: Matrix4f, x1: Double, z1: Double, x2: Double, z2: Double,
         originX: Int, originZ: Int, colour: Int, alpha: Float,
     ) {

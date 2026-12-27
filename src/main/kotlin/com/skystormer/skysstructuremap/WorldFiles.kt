@@ -17,7 +17,7 @@ object WorldFiles {
      */
     fun ofSave(folder: String): String {
         val plain = safe(folder)
-        val lost = folder.any { !SAFE.matches(it.toString()) } || ENDS_BESIDE.containsMatchIn(plain)
+        val lost = folder.any { !SAFE.matches(it.toString()) } || endsBeside.containsMatchIn(plain)
         return "singleplayer-$plain" + if (lost) "-%08x".format(folder.hashCode()) else ""
     }
 
@@ -35,14 +35,15 @@ object WorldFiles {
         // By their folders with and without the digits: a world called as another's folder never gets that one's.
         val others = saves.filter { ofSave(it) != key }.flatMap { listOf(ofSave(it), ofSaveBefore(it)) }
         // (Without structures yet there can still be a border.)
-        if (before in others || ENDS_BESIDE.replace(before, "").let { it != before && it in others }) {
+        if (before in others || endsBeside.replace(before, "").let { it != before && it in others }) {
             if (Files.exists(old)) Log.info("{} stays with the world whose folder has that name; this one starts its own, {}.json", old, key)
             return
         }
         // What this mod keeps beside it goes along. Not all that starts the same: `Test.21.json` is a world's called Test.21.
         val longer = others.filter { it.startsWith("$before.") }
+        val beside = beside
         val files = Files.list(folder).use { all ->
-            all.filter { Files.isRegularFile(it) && (it == old || BESIDE.matchesAt(it.name.removePrefix(before), 0) && it.name.startsWith("$before.") && longer.none { other -> it.name.startsWith("$other.") }) }.toList()
+            all.filter { Files.isRegularFile(it) && (it == old || beside.matchesAt(it.name.removePrefix(before), 0) && it.name.startsWith("$before.") && longer.none { other -> it.name.startsWith("$other.") }) }.toList()
         }
         if (files.isEmpty()) return
         // The structures last: until they are there, this is tried again.
@@ -55,9 +56,9 @@ object WorldFiles {
     }
 
     /** How the names of the files kept beside a world's structures go on after its key; `sync` is an add-on's. */
-    private const val BESIDE_NAMES = "borders|sync"
-    private val BESIDE = Regex("""\.(($BESIDE_NAMES)\.)?json""")
-    private val ENDS_BESIDE = Regex("""\.($BESIDE_NAMES)$""", RegexOption.IGNORE_CASE)
+    private val besideNames get() = (listOf("borders", "sync") + Addons.extensions.flatMap { it.fileNames }).joinToString("|")
+    private val beside get() = Regex("""\.(($besideNames)\.)?(json|bin)""")
+    private val endsBeside get() = Regex("""\.($besideNames)$""", RegexOption.IGNORE_CASE)
 
     private val SAFE = Regex("[A-Za-z0-9._-]")
     private val UNSAFE = Regex("[^A-Za-z0-9._-]")

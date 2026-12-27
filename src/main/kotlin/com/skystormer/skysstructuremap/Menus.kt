@@ -22,15 +22,15 @@ object Menus {
                 options.add(option("Add shape here", options.size, target) { addShape(marker) })
             }
             options.add(option("Share…", options.size, target) { parent -> open(com.skystormer.skysstructuremap.gui.ShareScreen(parent, marker)) })
-            // While outlines are on for everything, this one's is already showing.
-            if (!Config.outlines) {
+            // While outlines are on for everything, this one's is already showing. An add-on's has no switch of its own.
+            if (!Config.outlines && marker.extra == null) {
                 options.add(option(if (marker.outlined) "Hide outline" else "Show outline", options.size, target) { toggleOutline(marker) })
             }
             val structure = marker.structure
             if (structure != null) {
                 options.add(option(if (structure.completed) "Mark as not completed" else "Mark as completed", options.size, target) { toggleCompleted(structure) })
                 options.add(option("Delete…", options.size, target) { parent -> confirmDelete(parent, structure) })
-            } else {
+            } else if (marker.detection != null) {
                 options.add(option("Mark as discovered", options.size, target) { markDiscovered(marker) })
             }
         } catch (e: Throwable) {
