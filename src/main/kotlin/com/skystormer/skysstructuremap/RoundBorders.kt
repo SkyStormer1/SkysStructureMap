@@ -28,6 +28,9 @@ object RoundBorders {
     /** [dimension]'s round border on this server, if one is set. */
     fun of(dimension: String?): Border? = dimension?.let { borders[Worlds.key(it)] }
 
+    /** What to say while it is not known which world this is, and so which of the borders set here counts; null once it is, or with none set. */
+    val notKnownYet: String? get() = NOT_KNOWN.takeIf { !Worlds.settled && borders.isNotEmpty() }
+
     /** Reads the borders of the server just joined. */
     fun open(minecraft: Minecraft) {
         key = StructureStore.worldOf(minecraft)?.second
