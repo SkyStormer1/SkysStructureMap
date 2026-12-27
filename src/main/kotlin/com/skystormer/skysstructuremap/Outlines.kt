@@ -41,7 +41,9 @@ object Outlines {
             }
             val extra = extras.flatMap { (extension, near) ->
                 HookErrors.ask("Outlining an add-on's structures", emptyList()) {
-                    near.of(extension.markersIn(dimension), area).filter { it.extra?.isOutlined(Config.outlines) == true }
+                    near.of(extension.markersIn(dimension), area).filter { marker ->
+                        HookErrors.ask("Outlining an add-on's structure", false) { marker.extra?.isOutlined(Config.outlines) == true }
+                    }
                 }
             }
             if (markers.isEmpty() && extra.isEmpty() && !MapLayers.active && GhastPilot.route == null) return

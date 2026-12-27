@@ -51,6 +51,15 @@ class ExtensionTest {
     }
 
     @Test
+    fun noTwoAreCalledTheSame() {
+        class Same : Extension
+        val three = listOf(Same(), broken, Same())
+        Addons.extensions = three
+        assertEquals(3, three.map(Addons::nameOf).toSet().size)
+        assertEquals("Same (2)", Addons.nameOf(three[2]))
+    }
+
+    @Test
     fun aLayerThatFailsIsNotThereToDraw() {
         var drawn = 0
         fun layer(on: () -> Boolean, draw: () -> Unit) = object : MapLayer {

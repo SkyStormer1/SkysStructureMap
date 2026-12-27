@@ -30,8 +30,12 @@ object Addons {
         }
     }
 
-    /** The mod [extension] is, as a person knows it. */
-    fun nameOf(extension: Extension): String = names[extension] ?: extension.javaClass.simpleName
+    /** The mod [extension] is, as a person knows it; with a number where another before it is called the same, so no two share one. */
+    fun nameOf(extension: Extension): String {
+        fun plain(e: Extension) = names[e] ?: e.javaClass.simpleName
+        val before = extensions.takeWhile { it !== extension }.count { plain(it) == plain(extension) }
+        return plain(extension) + if (before > 0) " (${before + 1})" else ""
+    }
     private val names = HashMap<Extension, String>()
 
     /** Asks every extension in turn; [what] is being done, for the log should one fail. */
