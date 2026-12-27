@@ -16,7 +16,8 @@ import kotlin.io.path.name
  */
 object SafeFiles {
 
-    fun write(path: Path, bytes: ByteArray) {
+    /** Saves [bytes] as [path], putting the file in place in up to [tries] tries: once will do for a save that is tried again later anyway. */
+    fun write(path: Path, bytes: ByteArray, tries: Int = MOVE_TRIES) {
         Files.createDirectories(path.parent)
         val temporary = path.resolveSibling(path.fileName.toString() + ".tmp")
         FileChannel.open(temporary, StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING).use { out ->
@@ -26,11 +27,11 @@ object SafeFiles {
             out.force(true)
         }
         // Windows refuses while something else has the file open (a virus scanner, a backup): over in a moment.
-        for (tries in 1..MOVE_TRIES) {
+        for (i in 1..tries) {
             try {
                 return move(temporary, path)
             } catch (e: IOException) {
-                if (tries == MOVE_TRIES) throw e
+                if (i == tries) throw e
                 Thread.sleep(MOVE_WAIT)
             }
         }
@@ -44,7 +45,7 @@ object SafeFiles {
         }
     }
 
-    fun writeString(path: Path, text: String) = write(path, text.toByteArray(Charsets.UTF_8))
+    fun writeString(path: Path, text: String, tries: Int = MOVE_TRIES) = write(path, text.toByteArray(Charsets.UTF_8), tries)
 
     /**
      * Copies [path] beside itself, named for when, so nothing in it is lost once it is written over.
