@@ -143,6 +143,10 @@ object Config {
     /** Settings this version does not know (a newer one's), written back as they were. */
     private var unknown: Map<String, JsonElement> = emptyMap()
 
+    /** Set when the file could be neither read nor copied aside: it is not written over this session. */
+    private var locked = false
+    private var toldLocked = false
+
     fun load() {
         try {
             if (!Files.exists(path)) return save()
@@ -176,12 +180,20 @@ object Config {
             discoverDistance = (json.get("discoverDistance")?.asInt ?: discoverDistance).coerceAtLeast(DISCOVER_ALL)
         } catch (e: Exception) {
             Log.error("Could not read $path; using the defaults", e)
-            // The next change of a setting saves over it.
-            SafeFiles.keepUnreadable(path)
+            // The next change of a setting saves over it, if a copy of it could be kept.
+            locked = SafeFiles.keepAside(path) == null
+            if (locked) Log.warn("Changes to the settings are not saved until the game is started again")
         }
     }
 
     fun save() {
+        if (locked) {
+            // Said at the first change, not on every one.
+            if (toldLocked || net.minecraft.client.Minecraft.getInstance()?.player == null) return
+            Menus.tell("Your settings could not be read when the game started, so changes to them last only until you close it; the log says more")
+            toldLocked = true
+            return
+        }
         try {
             val json = JsonObject()
             json.add("kinds", JsonArray().also { array -> StructureType.entries.forEach { array.add(it.id) } })

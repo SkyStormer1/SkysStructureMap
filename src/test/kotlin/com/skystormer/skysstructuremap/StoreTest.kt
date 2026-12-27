@@ -1,6 +1,7 @@
 package com.skystormer.skysstructuremap
 
 import com.skystormer.skysstructuremap.api.StructureMapApi
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -214,14 +215,31 @@ class StoreTest {
     fun aFileThatCouldNotBeReadIsKeptBeside(@TempDir folder: Path) {
         val file = folder.resolve("settings.json")
         Files.writeString(file, "{ half")
-        SafeFiles.keepUnreadable(file)
-        SafeFiles.keepUnreadable(file)
-        SafeFiles.writeString(file, "{}")
+        val kept = SafeFiles.keepAside(file)!!
+        assertEquals(kept, SafeFiles.keepAside(file), "the same contents are kept once")
         Files.writeString(file, "{ other half")
-        SafeFiles.keepUnreadable(file)
-        assertEquals("{ half", Files.readString(folder.resolve("settings.json.unreadable")))
-        assertEquals("{ other half", Files.readString(folder.resolve("settings.json.unreadable2")))
+        Thread.sleep(5) // the copies are named for when
+        val other = SafeFiles.keepAside(file)!!
+        assertEquals("{ half", Files.readString(kept))
+        assertEquals("{ other half", Files.readString(other))
         assertEquals(3, Files.list(folder).use { it.count() })
+        assertNull(SafeFiles.keepAside(folder.resolve("gone.json")), "nothing kept: the file must not be written over")
+    }
+
+    /** Windows does not let a file be put in the place of one that is held open: a virus scanner's moment is waited out. */
+    @Test
+    fun aFileHeldOpenForAMomentIsStillSaved(@TempDir folder: Path) {
+        val file = folder.resolve("settings.json")
+        Files.writeString(file, "old")
+        val held = java.io.RandomAccessFile(file.toFile(), "r")
+        if ("win" in System.getProperty("os.name").lowercase()) {
+            assertThrows(java.io.IOException::class.java) { SafeFiles.writeString(file, "too soon", tries = 1) }
+            assertEquals("old", Files.readString(file))
+        }
+        val letGo = Thread { Thread.sleep(60); held.close() }.also { it.start() }
+        SafeFiles.writeString(file, "new")
+        letGo.join()
+        assertEquals("new", Files.readString(file))
     }
 
     @Test

@@ -274,6 +274,7 @@ object GhastPilot {
         if (!BobbyCoverage.available) return "Bobby is not installed, and this flies to what Bobby has not saved"
         BobbyCache.locate(minecraft, level).exceptionOrNull()?.let { return "Cannot find Bobby's saved chunks for this world: ${it.message}" }
         if (planning) return "Still planning the route"
+        RoundBorders.notKnownYet(dimensionOf(minecraft))?.let { return it }
         val border = level.worldBorder
         val round = RoundBorders.of(dimensionOf(minecraft))
         if (round != null && round.radius * 2 > MAX_BORDER) {

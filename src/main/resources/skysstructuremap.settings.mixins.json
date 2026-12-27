@@ -1,0 +1,13 @@
+{
+  "required": false,
+  "package": "com.skystormer.skysstructuremap.mixin.settings",
+  "compatibilityLevel": "JAVA_${java_version}",
+  "client": [
+    "ClothColumnMixin",
+    "ClothScreenTooltipMixin",
+    "ClothTooltipMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

@@ -321,25 +321,29 @@ abstract class DockPanel(protected val screen: Screen, private val id: String, t
         graphics.fill(x, y, x + width, y + height, background)
         val pose = graphics.pose()
         pose.pushMatrix()
-        pose.translate(x.toFloat(), y.toFloat())
-        pose.scale(scale, scale)
-        drawLocal(graphics, lx, ly, mouseX, mouseY, idle, partialTick)
-        if (open) {
-            val lit = 0xC0FFFFFF.toInt()
-            val rowsLit = (idle && zone == Zone.ROWS) || drag == Drag.ROWS
-            if (!fixedRows) graphics.fill(baseWidth / 2 - 8, baseHeight - GRIP + 1, baseWidth / 2 + 8, baseHeight - GRIP + 2, if (rowsLit) lit else 0x50FFFFFF)
-            if (scrolls()) {
-                val thumbLit = (idle && zone == Zone.SCROLL) || drag == Drag.SCROLL
-                graphics.fill(trackLeft, listTop, trackLeft + BAR, listTop + trackHeight, 0x40FFFFFF)
-                graphics.fill(trackLeft, thumbTop(), trackLeft + BAR, thumbTop() + thumbHeight(), if (thumbLit) 0xFFFFFFFF.toInt() else 0xC0FFFFFF.toInt())
+        try {
+            pose.translate(x.toFloat(), y.toFloat())
+            pose.scale(scale, scale)
+            drawLocal(graphics, lx, ly, mouseX, mouseY, idle, partialTick)
+            if (open) {
+                val lit = 0xC0FFFFFF.toInt()
+                val rowsLit = (idle && zone == Zone.ROWS) || drag == Drag.ROWS
+                if (!fixedRows) graphics.fill(baseWidth / 2 - 8, baseHeight - GRIP + 1, baseWidth / 2 + 8, baseHeight - GRIP + 2, if (rowsLit) lit else 0x50FFFFFF)
+                if (scrolls()) {
+                    val thumbLit = (idle && zone == Zone.SCROLL) || drag == Drag.SCROLL
+                    graphics.fill(trackLeft, listTop, trackLeft + BAR, listTop + trackHeight, 0x40FFFFFF)
+                    graphics.fill(trackLeft, thumbTop(), trackLeft + BAR, thumbTop() + thumbHeight(), if (thumbLit) 0xFFFFFFFF.toInt() else 0xC0FFFFFF.toInt())
+                }
+                if ((idle && zone == Zone.WIDTH) || drag == Drag.WIDTH) graphics.fill(baseWidth - 1, ROW, baseWidth, baseHeight - CORNER, lit)
+                val cornerColour = if ((idle && zone == Zone.CORNER) || drag == Drag.CORNER) 0xFFFFFFFF.toInt() else 0x70FFFFFF
+                graphics.fill(baseWidth - 2, baseHeight - 2, baseWidth - 1, baseHeight - 1, cornerColour)
+                graphics.fill(baseWidth - 4, baseHeight - 2, baseWidth - 3, baseHeight - 1, cornerColour)
+                graphics.fill(baseWidth - 2, baseHeight - 4, baseWidth - 1, baseHeight - 3, cornerColour)
             }
-            if ((idle && zone == Zone.WIDTH) || drag == Drag.WIDTH) graphics.fill(baseWidth - 1, ROW, baseWidth, baseHeight - CORNER, lit)
-            val cornerColour = if ((idle && zone == Zone.CORNER) || drag == Drag.CORNER) 0xFFFFFFFF.toInt() else 0x70FFFFFF
-            graphics.fill(baseWidth - 2, baseHeight - 2, baseWidth - 1, baseHeight - 1, cornerColour)
-            graphics.fill(baseWidth - 4, baseHeight - 2, baseWidth - 3, baseHeight - 1, cornerColour)
-            graphics.fill(baseWidth - 2, baseHeight - 4, baseWidth - 1, baseHeight - 3, cornerColour)
+        } finally {
+            // Also when it fails: whatever is drawn after it would be moved and scaled too.
+            pose.popMatrix()
         }
-        pose.popMatrix()
 
         // Where it will dock if let go.
         snapTo?.let { onto ->
@@ -537,6 +541,14 @@ abstract class DockPanel(protected val screen: Screen, private val id: String, t
         val top = stack[0]
         top["left"] = minOf(top.int("x"), (screen.width - stackWidth()).toInt()).coerceAtLeast(0)
         top["top"] = minOf(top.int("y"), (screen.height - stackHeight()).toInt()).coerceAtLeast(0)
+    }
+
+    /**
+     * Takes this panel out of the share, for one that goes away while the screen stays open. Any
+     * panel docked under it stays where it is, on its own.
+     */
+    fun leave() {
+        root().remove("panel:$id")
     }
 
     override fun updateWidgetNarration(output: NarrationElementOutput) {

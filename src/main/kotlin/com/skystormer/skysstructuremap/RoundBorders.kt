@@ -28,6 +28,10 @@ object RoundBorders {
     /** [dimension]'s round border on this server, if one is set. */
     fun of(dimension: String?): Border? = dimension?.let { borders[Worlds.key(it)] }
 
+    /** What to say while it is not known which world this is, and so which of the borders set for [dimension] counts; null once it is, or with none set for it. */
+    fun notKnownYet(dimension: String?): String? =
+        NOT_KNOWN.takeIf { !Worlds.settled && borders.keys.any { it == dimension || it.startsWith("$dimension@") } }
+
     /** Reads the borders of the server just joined. */
     fun open(minecraft: Minecraft) {
         key = StructureStore.worldOf(minecraft)?.second
@@ -50,8 +54,8 @@ object RoundBorders {
         if (!Worlds.settled) return NOT_KNOWN
         val border = Border(x, z, radius)
         borders = borders + (Worlds.key(dimension) to border)
-        save()
-        return "The round border of $dimension is now ${radius.toInt()} blocks round ${x.toInt()}, ${z.toInt()}" + whereYouAre(dimension, border)
+        val saved = save()
+        return "The round border of $dimension is now ${radius.toInt()} blocks round ${x.toInt()}, ${z.toInt()}" + whereYouAre(dimension, border) + saved
     }
 
     /** How far inside (or outside) [border] you stand, when you are in [dimension]; empty otherwise. */
@@ -69,8 +73,7 @@ object RoundBorders {
         if (!Worlds.settled) return NOT_KNOWN
         if (of(dimension) == null) return "No round border is set for $dimension"
         borders = borders - Worlds.key(dimension)
-        save()
-        return "The round border of $dimension is taken away; the ghast autopilot keeps to the game's own border"
+        return "The round border of $dimension is taken away; the ghast autopilot keeps to the game's own border" + save()
     }
 
     /** Kept by the world too: before that is known it would be another's border. */
@@ -78,7 +81,11 @@ object RoundBorders {
 
     private val GSON = GsonBuilder().setPrettyPrinting().create()
 
+    /** The world whose file could be neither read nor copied aside: it is not written over this session. */
+    private var locked: String? = null
+
     private fun read(): Map<String, Border> {
+        locked = null
         val file = FabricLoader.getInstance().configDir.resolve("skysstructuremap").resolve("${key ?: return emptyMap()}.borders.json")
         if (!Files.exists(file)) return emptyMap()
         return try {
@@ -89,14 +96,16 @@ object RoundBorders {
             }
         } catch (e: Exception) {
             Log.error("Could not read $file; no round borders are set", e)
-            // Setting one saves over it.
-            SafeFiles.keepUnreadable(file)
+            // Setting one saves over it, if a copy of it could be kept.
+            if (SafeFiles.keepAside(file) == null) locked = key
             emptyMap()
         }
     }
 
-    private fun save() {
-        val name = key ?: return
+    /** Answers what to add to what is said of the change: nothing once it is saved. */
+    private fun save(): String {
+        val name = key ?: return NOT_SAVED
+        if (name == locked) return NOT_SAVED.also { Log.warn("The round borders of {} are not saved: the file there could not be read", name) }
         val json = JsonObject()
         borders.toSortedMap().forEach { (dimension, b) ->
             json.add(dimension, JsonObject().also { o ->
@@ -105,10 +114,14 @@ object RoundBorders {
                 o.addProperty("radius", b.radius)
             })
         }
-        try {
+        return try {
             SafeFiles.writeString(FabricLoader.getInstance().configDir.resolve("skysstructuremap").resolve("$name.borders.json"), GSON.toJson(json))
+            ""
         } catch (e: Exception) {
             Log.error("Could not save the round borders", e)
+            NOT_SAVED
         }
     }
+
+    private const val NOT_SAVED = ". It could not be saved, so it lasts only until you leave: do it again then; the log says more"
 }

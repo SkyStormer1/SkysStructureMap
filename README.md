@@ -90,7 +90,7 @@ copy of Minecraft:
 - **Copy share line** (right-click an icon) puts that same line on the clipboard, to send some other way (Discord,
   say). Copy one or more such lines and run `/skysstructuremap paste`: every structure in them goes on your map,
   whatever text is around them.
-- **Settings** (the legend's Set button, or Mod Menu):
+- **Settings** (the legend's Set button, or Mod Menu). A change waits for **Save**; each has a **Reset** button:
   - **Show structures**, one switch for everything the mod draws, and **Hide completed**, which leaves the ones
     you've finished with off the maps,
   - icon size on the world map and minimap,
@@ -98,8 +98,8 @@ copy of Minecraft:
     whole view distance,
   - a chat line when you discover one,
   - the command used for private shares (`tell` by default),
-  - with an add-on that shares structures with friends installed, a **Sharing** tab: which kinds you send and which
-    you take. Dungeons, mineshafts, ocean ruins, ruined portals and jungle and desert temples are off to begin with.
+  - with an add-on that shares structures with friends installed, on the **Sharing** tab too: which kinds you send and
+    which you take. Dungeons, mineshafts, ocean ruins, ruined portals and jungle and desert temples are off to begin with.
 - **Deleting** a structure is for good: it does not come back when you return. The chat line after a delete has an
   **[Undo]** button, in case it was a slip.
 - **Look again around me**, in the settings: goes through the chunks loaded around you once more, as if they had just
@@ -145,6 +145,7 @@ copy of Minecraft:
    - [Fabric API](https://modrinth.com/mod/fabric-api)
    - [Fabric Language Kotlin](https://modrinth.com/mod/fabric-language-kotlin)
    - [Xaero's World Map](https://modrinth.com/mod/xaeros-world-map)
+   - [Cloth Config](https://modrinth.com/mod/cloth-config), for the settings screen
    - [Xaero's Minimap](https://modrinth.com/mod/xaeros-minimap), for minimap icons and waypoints
    - [Mod Menu](https://modrinth.com/mod/modmenu), optional
    - [Bobby](https://modrinth.com/mod/bobby), optional, to scan the chunks it saved and see which those are
