@@ -60,29 +60,23 @@ object Menus {
         return dimensionName(marker.dimension)?.let { "$position ($it)" } ?: position
     }
 
-    fun copy(marker: Marker) {
-        val text = coordinates(marker)
-        try {
-            Minecraft.getInstance().keyboardHandler.setClipboard(text)
-            say("Copied $text")
-        } catch (e: Throwable) {
-            Log.error("Could not copy $text to the clipboard", e)
-            say("Could not copy $text to the clipboard")
-        }
-    }
+    fun copy(marker: Marker) = coordinates(marker).let { copy(it, "Copied $it", it) }
 
     /**
      * The same line sharing in chat sends, box and all, for sending some other way (Discord, say):
      * anyone with this mod adds it with `/skysstructuremap paste`.
      */
-    fun copyShareLine(marker: Marker) {
-        val text = StructureShare.message(marker)
+    fun copyShareLine(marker: Marker) = copy(StructureShare.message(marker),
+        "Copied the share line for the ${marker.name}: anyone with this mod can copy it and add it with /${StructureShare.COMMAND} paste", "the share line")
+
+    /** Puts [text] on the clipboard and says [copied]; if it could not be, says so of [what]. */
+    private fun copy(text: String, copied: String, what: String) {
         try {
             Minecraft.getInstance().keyboardHandler.setClipboard(text)
-            say("Copied the share line for the ${marker.name}: anyone with this mod can copy it and add it with /${StructureShare.COMMAND} paste")
+            say(copied)
         } catch (e: Throwable) {
             Log.error("Could not copy $text to the clipboard", e)
-            say("Could not copy the share line to the clipboard")
+            say("Could not copy $what to the clipboard")
         }
     }
 
