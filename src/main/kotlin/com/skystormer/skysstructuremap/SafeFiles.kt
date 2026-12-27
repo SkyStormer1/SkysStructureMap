@@ -66,5 +66,5 @@ object SafeFiles {
     }
 
     private const val MOVE_TRIES = 5
-    private const val MOVE_WAIT = 50L
+    private const val MOVE_WAIT = 100L
 }
