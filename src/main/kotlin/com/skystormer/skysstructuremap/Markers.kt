@@ -35,8 +35,10 @@ class Marker(val structure: Structure?, val detection: Detection?, val extra: Ex
     val outlined: Boolean get() = structure?.outlined ?: (detection != null && detection.id in Markers.outlinedNearby)
     /** Marked as completed; only a discovered one can be. */
     val completed: Boolean get() = structure?.completed ?: false
-    val name: String get() = extra?.name ?: type.displayName
-    val y: Int get() = structure?.waypointY ?: extra?.y ?: waypointY(type, box)
+    // An add-on's are asked for here, once, where a failure is caught, and not in each of the places the maps read them.
+    val name: String = extra?.name ?: type.displayName
+    private val extraY: Int? = extra?.y
+    val y: Int get() = structure?.waypointY ?: extraY ?: waypointY(type, box)
 
     private var spawnBoxes: List<SpawnBoxes.Drawn>? = null
 

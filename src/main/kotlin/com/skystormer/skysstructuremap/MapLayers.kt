@@ -30,16 +30,19 @@ object MapLayers {
 
     val active: Boolean get() = anyActive(all)
 
-    internal fun anyActive(layers: List<MapLayer>): Boolean = layers.any { HookErrors.ask(it.what, false) { it.active } }
+    internal fun anyActive(layers: List<MapLayer>): Boolean = layers.any { HookErrors.ask(nameOf(it), false) { it.active } }
+
+    @PublishedApi
+    internal fun nameOf(layer: MapLayer): String = HookErrors.ask("Naming a map layer", "Drawing a map layer") { layer.what }
 
     /** Draws each of [layers] that has something to draw; one that fails does not keep the rest from it. */
     internal inline fun each(layers: List<MapLayer>, draw: (MapLayer) -> Unit) {
-        for (layer in layers) HookErrors.step(layer.what) { if (layer.active) draw(layer) }
+        for (layer in layers) HookErrors.step(nameOf(layer)) { if (layer.active) draw(layer) }
     }
 
-    /** Called from the world map's drawing hook. */
+    /** Called from the world map's drawing hook. Each layer gets a matrix of its own: what it does to that is not for the next. */
     fun drawWorldMap(dimension: String, buffer: VertexConsumer, matrix: Matrix4f, originX: Int, originZ: Int, area: Area, blocksPerUnit: Float) {
-        each(all) { it.drawWorldMap(dimension, buffer, matrix, originX, originZ, area, blocksPerUnit) }
+        each(all) { it.drawWorldMap(dimension, buffer, Matrix4f(matrix), originX, originZ, area, blocksPerUnit) }
     }
 
     private var drawnFromWorldMap = false
@@ -57,6 +60,6 @@ object MapLayers {
     fun drawMinimap(dimension: String?, matrix: Matrix4f, originX: Int, originZ: Int, buffer: VertexConsumer, fromWorldMap: Boolean) {
         if (fromWorldMap) drawnFromWorldMap = true
         if (dimension == null) return
-        each(all) { it.drawMinimap(dimension, buffer, matrix, originX, originZ) }
+        each(all) { it.drawMinimap(dimension, buffer, Matrix4f(matrix), originX, originZ) }
     }
 }

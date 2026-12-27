@@ -129,6 +129,9 @@ object Legend {
                 return found + Addons.gather("An add-on's lines in the legend") { it.legendRows(types, dimension) }
             }
 
+        /** The lines as last drawn: a click is on one of those. */
+        private var drawn: List<LegendRow> = emptyList()
+
         /** How many lines there were when last drawn; before that, one for each kind. */
         private var lines = 0
 
@@ -224,6 +227,7 @@ object Legend {
 
             // One line per kind, scrolled.
             val rows = rows
+            drawn = rows
             lines = rows.size
             widest = if (Addons.extensions.isEmpty()) 0 else rows.maxOfOrNull(::widthOf) ?: 0
             for (i in 0 until shownRows) {
@@ -290,7 +294,7 @@ object Legend {
                 return Click.DONE
             }
             val row = ((ly - listTop) / ROW).toInt()
-            if (row in 0 until shownRows) rows.getOrNull(row + offset)?.click?.let { HookErrors.step("Clicking a line of the legend", it) }
+            if (row in 0 until shownRows) drawn.getOrNull(row + offset)?.click?.let { HookErrors.step("Clicking a line of the legend", it) }
             return Click.DONE
         }
 

@@ -106,8 +106,11 @@ object StructureShare {
     private fun read(m: MatchResult): Shared? {
         val g = m.groupValues
         val named = g[1]
-        val extra = extras.firstOrNull { share -> share.names.any { named.endsWith(it) } }
-        val type = extra?.type ?: names.firstOrNull { named.endsWith(it.displayName) } ?: return null
+        // The longest name it ends in, whoever's: "End City" is not an add-on's "City".
+        val kind = names.firstOrNull { named.endsWith(it.displayName) }
+        val extra = extras.flatMap { share -> share.names.filter(named::endsWith).map { share to it.length } }.maxByOrNull { it.second }
+            ?.takeIf { it.second > (kind?.displayName?.length ?: 0) }?.first
+        val type = extra?.type ?: kind ?: return null
         val n = (6..11).map { g[it].toIntOrNull() ?: return null }
         val box = Box(n[0], n[1], n[2], n[3], n[4], n[5])
         val dimension = when (g[5]) {

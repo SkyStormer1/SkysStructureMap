@@ -168,6 +168,11 @@ class ApiTest {
             val whole = StructureMapApi.structure("whole")!!
             assertTrue(StructureMapApi.isSame(whole, whole))
             assertFalse(StructureMapApi.isSame(whole, ApiStructure("whole", "witch_hut", NETHER, whole.box, 1L)))
+            assertFalse(StructureMapApi.isSame(whole, ApiStructure("whole", "witch_hut", OVERWORLD, ApiBox(0, 0, 0, 2_000_000_000, 10, 10), 1L)))
+            // One saved in another of the server's worlds, beside one that does not say its world.
+            StructureStore.put(StructureStore.byId("whole")!!.copy(world = "other", exact = false))
+            val theirs = ApiStructure("theirs", "witch_hut", OVERWORLD, whole.box, 1L)
+            assertTrue(StructureMapApi.isSame(whole, theirs) && StructureMapApi.isSame(theirs, whole))
         } finally {
             StructureStore.drop("whole")
         }

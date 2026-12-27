@@ -32,9 +32,16 @@ object Addons {
 
     /** The mod [extension] is, as a person knows it; with a number where another before it is called the same, so no two share one. */
     fun nameOf(extension: Extension): String {
-        fun plain(e: Extension) = names[e] ?: e.javaClass.simpleName
-        val before = extensions.takeWhile { it !== extension }.count { plain(it) == plain(extension) }
-        return plain(extension) + if (before > 0) " (${before + 1})" else ""
+        val taken = HashSet<String>()
+        var name = ""
+        for (each in extensions + extension) {
+            val plain = names[each] ?: each.javaClass.simpleName
+            name = plain
+            var number = 2
+            while (!taken.add(name)) name = "$plain (${number++})"
+            if (each === extension) break
+        }
+        return name
     }
     private val names = HashMap<Extension, String>()
 
@@ -52,7 +59,7 @@ object Addons {
         val all = JsonObject()
         each("Saving an add-on's settings") { extension ->
             val own = JsonObject().also(extension::writeSettings)
-            for ((name, value) in own.entrySet()) all.add(name, value)
+            for ((name, value) in own.entrySet()) if (!all.has(name)) all.add(name, value)
         }
         return all
     }

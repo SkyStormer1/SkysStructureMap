@@ -30,7 +30,7 @@ interface Extension {
     /** Takes its settings from [json]. [newKinds]: the kinds of structure added since the file was written. */
     fun readSettings(json: JsonObject, newKinds: Set<StructureType>) {}
 
-    /** Puts its settings in [json], which is empty: they go into the file together with this mod's own. */
+    /** Puts its settings in [json], which is empty: they go into the file together with this mod's own, which one of the same name does not replace. */
     fun writeSettings(json: JsonObject) {}
 
     // ---- The world you are in ----
@@ -85,6 +85,7 @@ interface Extension {
 
 /** Something an [Extension] puts on the maps that was neither found nor seen nearby. */
 interface ExtraMarker {
+    // Up to [name], asked once, as its [Marker] is made.
     val type: StructureType
     val dimension: String
     val box: Box

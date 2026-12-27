@@ -57,6 +57,10 @@ class ExtensionTest {
         Addons.extensions = three
         assertEquals(3, three.map(Addons::nameOf).toSet().size)
         assertEquals("Same (2)", Addons.nameOf(three[2]))
+        // Nor one called what another's number would make it.
+        class `Same (2)` : Extension
+        Addons.extensions = listOf<Extension>(`Same (2)`()) + three
+        assertEquals(4, Addons.extensions.map(Addons::nameOf).toSet().size)
     }
 
     @Test
@@ -77,6 +81,32 @@ class ExtensionTest {
 
     /** Never touched by the layers here. */
     private val noBuffer = java.lang.reflect.Proxy.newProxyInstance(javaClass.classLoader, arrayOf(VertexConsumer::class.java)) { _, _, _ -> null } as VertexConsumer
+
+    @Test
+    fun theLongestNameIsMeant() {
+        fun named(name: String) = ExtraShare(listOf(name), name, StructureType.VILLAGE, "about") { error("broken") }
+        Addons.extensions = listOf(object : Extension { override val shares = listOf(named("City"), named("Lost City"), named("Igloo")) })
+        fun read(name: String) = StructureShare.readLine("$name: 5 65 5 (End) · box 0 60 0 to 10 70 10")!!.second
+        assertNull(read("End City").extra)
+        assertEquals(StructureType.END_CITY, read("End City").type)
+        assertEquals("Lost City", read("Lost City").extra?.code)
+        assertNull(read("Igloo").extra, "a structure's own name is a structure")
+    }
+
+    @Test
+    fun aLayerThatCannotBeNamedIsDrawnAllTheSame() {
+        assertTrue(MapLayers.anyActive(listOf(nameless)))
+        var drawn = 0
+        MapLayers.each(listOf(nameless)) { drawn++ }
+        assertEquals(1, drawn)
+    }
+
+    private val nameless = object : MapLayer {
+        override val what: String get() = error("broken")
+        override val active = true
+        override fun drawWorldMap(dimension: String, buffer: VertexConsumer, matrix: Matrix4f, originX: Int, originZ: Int, area: Area, blocksPerUnit: Float) {}
+        override fun drawMinimap(dimension: String, buffer: VertexConsumer, matrix: Matrix4f, originX: Int, originZ: Int) {}
+    }
 
     @Test
     fun aCodeSaysWhichAddOnItIsOf() {
