@@ -13,11 +13,12 @@ object WorldFiles {
      * The key of the world on this computer in the save folder [folder]. By its folder and not its
      * name in the list, which two worlds can share. A name with anything no file name here keeps
      * gets a few digits of its own, or `世界` and `生存` would both be `__`, and `New World` and `New_World` the same. So
-     * does one that ends as what is kept beside another's structures: `Castle.borders`'s would be the borders of `Castle`.
+     * does one that ends in a dot and a word, as what is kept beside another's structures does: `Castle.borders`'s would be the
+     * borders of `Castle`. Any word, as which ones add-ons use changes with the add-ons, and a world's key must not.
      */
     fun ofSave(folder: String): String {
         val plain = safe(folder)
-        val lost = folder.any { !SAFE.matches(it.toString()) } || endsBeside.containsMatchIn(plain)
+        val lost = folder.any { !SAFE.matches(it.toString()) } || ENDS_IN_WORD.containsMatchIn(plain)
         return "singleplayer-$plain" + if (lost) "-%08x".format(folder.hashCode()) else ""
     }
 
@@ -43,7 +44,7 @@ object WorldFiles {
         val longer = others.filter { it.startsWith("$before.") }
         val beside = beside
         val files = Files.list(folder).use { all ->
-            all.filter { Files.isRegularFile(it) && (it == old || beside.matchesAt(it.name.removePrefix(before), 0) && it.name.startsWith("$before.") && longer.none { other -> it.name.startsWith("$other.") }) }.toList()
+            all.filter { Files.isRegularFile(it) && (it == old || beside.matches(it.name.removePrefix(before)) && it.name.startsWith("$before.") && longer.none { other -> it.name.startsWith("$other.") }) }.toList()
         }
         if (files.isEmpty()) return
         // The structures last: until they are there, this is tried again.
@@ -56,9 +57,11 @@ object WorldFiles {
     }
 
     /** How the names of the files kept beside a world's structures go on after its key; `sync` is an add-on's. */
-    private val besideNames get() = (listOf("borders", "sync") + Addons.extensions.flatMap { it.fileNames }).joinToString("|")
+    private val besideNames get() = (listOf("borders", "sync") + Addons.gather("Naming an add-on's files") { it.fileNames }).joinToString("|")
     private val beside get() = Regex("""\.(($besideNames)\.)?(json|bin)""")
     private val endsBeside get() = Regex("""\.($besideNames)$""", RegexOption.IGNORE_CASE)
+
+    private val ENDS_IN_WORD = Regex("""\.[a-z][a-z-]*$""", RegexOption.IGNORE_CASE)
 
     private val SAFE = Regex("[A-Za-z0-9._-]")
     private val UNSAFE = Regex("[^A-Za-z0-9._-]")

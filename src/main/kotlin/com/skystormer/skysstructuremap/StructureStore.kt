@@ -282,15 +282,17 @@ object StructureStore {
     private const val STOP_TRIES = 5
     private const val STOP_WAIT = 200L
 
-    fun byId(id: String): Structure? {
+    /** Any thread. */
+    fun byId(id: String): Structure? = synchronized(idsLock) {
         val now = all
-        return ids(now)[id]?.let(now::get)
+        ids(now)[id]?.let(now::get)
     }
 
     /**
      * Where each id is in [all], for the list [idsFrom]: [put] and [byId] are asked each time a box
-     * nearby is seen better, and looking through 25,000 ids each time added up. Main thread only.
+     * nearby is seen better, and looking through 25,000 ids each time added up. Only under [idsLock]: add-ons ask from any thread.
      */
+    private val idsLock = Any()
     private var ids = HashMap<String, Int>()
     private var idsFrom: List<Structure>? = null
 
@@ -352,7 +354,7 @@ object StructureStore {
      * new ones (the render thread reads the old), but the id index and the by-dimension lists are
      * brought along rather than made again from all 25,000.
      */
-    fun put(structure: Structure) {
+    fun put(structure: Structure) = synchronized(idsLock) {
         val now = all
         val ids = ids(now)
         val index = ids[structure.id]
@@ -640,7 +642,9 @@ object StructureStore {
                 continue
             }
             val k = kept[index]
-            val flags = { t: Structure -> t.copy(outlined = k.outlined || s.outlined, completed = k.completed || s.completed, discovered = minOf(k.discovered, s.discovered)) }
+            // Of either copy, whichever box is kept; what a newer version saved with them too.
+            val flags = { t: Structure -> t.copy(outlined = k.outlined || s.outlined, completed = k.completed || s.completed,
+                discovered = minOf(k.discovered, s.discovered), unknown = s.unknown + k.unknown) }
             kept[index] = when {
                 // The box and pieces known whole stand; only the flags of the other copy are kept.
                 k.exact -> flags(k)
@@ -780,13 +784,15 @@ object StructureStore {
 
     /**
      * Whether two saved structures are one saved twice. By their boxes ([Specs.sameStructure]) when
-     * neither is [Structure.exact]; two exact ones are always two (fortresses can overlap); an exact one and one seen are one only when their pieces overlap.
+     * neither is [Structure.exact]; two exact ones are always two (fortresses can overlap); an exact one and one seen are one only when their
+     * pieces overlap. Never two with centres of their own ([twoCentres]).
      */
     fun sameSaved(a: Structure, b: Structure): Boolean {
         if (a.type != b.type || a.dimension != b.dimension || a.world != b.world) return false
         if (a.exact && b.exact) return false
+        if (twoCentres(a.centre, b.centre)) return false
         if (a.exact || b.exact) return piecesOverlap(a, b)
-        return Specs.sameStructure(a.type, a.box, b.box) && !twoFortresses(a, b) && !twoCentres(a.centre, b.centre) && !twoMineshafts(a, b)
+        return Specs.sameStructure(a.type, a.box, b.box) && !twoFortresses(a, b) && !twoMineshafts(a, b)
     }
 
     /**

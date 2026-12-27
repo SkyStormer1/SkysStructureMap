@@ -40,7 +40,12 @@ object StructureShare {
         val name: String get() = extra?.names?.first() ?: type.displayName
     }
 
-    private val extras: List<ExtraShare> get() = Addons.extensions.flatMap { it.shares }
+    private val extras: List<ExtraShare> get() = Addons.gather("What an add-on shares") { it.shares }
+
+    /** What [extra] makes of [shared]; null when it fails. */
+    private fun markerOf(extra: ExtraShare, shared: Shared): Marker? = HookErrors.ask("Reading what an add-on shared", null) { extra.marker(shared) }
+
+    private const val NO_MARKER = "What was shared could not be made a waypoint; the log says more."
 
     /** The chat line for [marker]: its name, where it is and its corners, readable to everyone. */
     fun message(marker: Marker): String = line(marker.name, marker.dimension, marker.box, marker.y)
@@ -48,12 +53,15 @@ object StructureShare {
     fun line(name: String, dimension: String, b: Box, y: Int): String =
         "$name: ${b.centreX} $y ${b.centreZ} (${dimensionName(dimension) ?: "Overworld"})$BOX${b.minX} ${b.minY} ${b.minZ} to ${b.maxX} ${b.maxY} ${b.maxZ}"
 
+    /** Where a code names the [ExtraShare] it is of, apart from a structure's own `t`, `d`, `b` and `v`. */
+    private const val EXTRA = "x"
+
     /** The code the add button's command carries (it never goes into chat). */
     fun encode(shared: Shared): String {
         val json = JsonObject()
         json.addProperty("t", shared.type.id)
         json.addProperty("d", shared.dimension)
-        shared.extra?.let { json.addProperty(it.code, true) }
+        shared.extra?.let { json.addProperty(EXTRA, it.code) }
         val b = shared.box
         json.add("b", JsonArray().also { a -> listOf(b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ).forEach(a::add) })
         shared.variant?.let { json.addProperty("v", it) }
@@ -134,7 +142,8 @@ object StructureShare {
             dimension = json.get("d").asString,
             box = Box(b[0], b[1], b[2], b[3], b[4], b[5]),
             variant = json.get("v")?.asString,
-            extra = extras.firstOrNull { json.has(it.code) },
+            // Never a structure, so with its add-on gone it is nothing.
+            extra = json.get(EXTRA)?.asString?.let { code -> extras.firstOrNull { it.code == code } ?: error("no add-on shares $code") },
         ).takeIf(::isValid)
     } catch (e: Exception) {
         null
@@ -161,7 +170,7 @@ object StructureShare {
         }
         val code = encode(shared)
         val b = shared.box
-        val extra = shared.extra?.let { it to it.marker(shared) }
+        val extra = shared.extra?.let { it to (markerOf(it, shared) ?: return true) }
         Minecraft.getInstance().gui.chatListener().handleSystemMessage(
             Component.literal("$said  ").append(
                 Component.literal(if (extra == null) "[Add to my map]" else "[Make a waypoint]").withStyle {
@@ -183,7 +192,7 @@ object StructureShare {
     fun accept(code: String) {
         if (code == Menus.UNDO) return Menus.undo()
         val shared = decode(code) ?: return Menus.say("That structure code could not be read.")
-        shared.extra?.let { return Waypoints.save(it.marker(shared)) }
+        shared.extra?.let { extra -> return Menus.say(markerOf(extra, shared)?.let(Waypoints::make) ?: NO_MARKER) }
         whyNot()?.let { return Menus.say(it) }
         if (!add(shared)) return Menus.say("That ${shared.type.displayName} is already on your map.")
         Menus.say("Added the ${shared.type.displayName} to your ${dimensionName(shared.dimension)} map")
@@ -201,15 +210,17 @@ object StructureShare {
             Log.error("Could not read the clipboard", e)
             return Menus.tell("Could not read the clipboard")
         }
-        whyNot()?.let { return Menus.tell(it) }
         val (found, unread) = readAll(text)
+        // A waypoint needs nothing of the structures file.
+        val whyNot = whyNot()
+        if (whyNot != null && found.none { it.extra != null }) return Menus.tell(whyNot)
         var added = 0
         var there = 0
         val waypoints = ArrayList<String>()
         for (shared in found) {
             val extra = shared.extra
-            if (extra != null) waypoints += Waypoints.make(extra.marker(shared))
-            else if (add(shared)) added++ else there++
+            if (extra != null) waypoints += markerOf(extra, shared)?.let(Waypoints::make) ?: NO_MARKER
+            else if (whyNot == null) { if (add(shared)) added++ else there++ }
         }
         Log.info("Pasted {} structure(s): {} added, {} there already, {} waypoint(s), {} not read", found.size, added, there, waypoints.size, unread)
         if (found.isEmpty() && unread == 0) return Menus.tell("No shared structures on the clipboard: copy a line like \"Village: 10 70 -20 (Overworld) · box -30 60 -60 to 50 90 20\"")
@@ -218,6 +229,7 @@ object StructureShare {
         if (there > 0) parts += "$there already on your map"
         if (unread > 0) parts += "$unread not understood"
         if (parts.isNotEmpty()) Menus.tell("From the clipboard: " + parts.joinToString(", "))
+        if (whyNot != null && found.any { it.extra == null }) Menus.tell(whyNot)
         // Each says for itself what became of it.
         waypoints.forEach(Menus::tell)
     }

@@ -162,6 +162,15 @@ class ApiTest {
         assertFalse(StructureMapApi.isSame(a, ApiStructure("d", "jungle_temple", OVERWORLD, a.box, 4L)))
         assertFalse(StructureMapApi.isSame(a, ApiStructure("e", "desert_temple", NETHER, a.box, 5L)))
         assertFalse(StructureMapApi.isSame(a, ApiStructure("f", "no_such_kind", OVERWORLD, a.box, 6L)))
+        // One known whole is itself, though two such never are one; and only in its own dimension.
+        StructureStore.put(Structure("whole", StructureType.WITCH_HUT, OVERWORLD, Box(96, 67, -160, 103, 73, -152), 1L, exact = true))
+        try {
+            val whole = StructureMapApi.structure("whole")!!
+            assertTrue(StructureMapApi.isSame(whole, whole))
+            assertFalse(StructureMapApi.isSame(whole, ApiStructure("whole", "witch_hut", NETHER, whole.box, 1L)))
+        } finally {
+            StructureStore.drop("whole")
+        }
         assertEquals(a.withCompleted(true).completed, true)
         assertEquals(a, a.withCompleted(false))
         assertEquals(listOf(ApiPiece("x", a.box)), ApiStructure("g", "fortress", NETHER, a.box, 7L, pieces = listOf(ApiPiece("x", a.box))).pieces)

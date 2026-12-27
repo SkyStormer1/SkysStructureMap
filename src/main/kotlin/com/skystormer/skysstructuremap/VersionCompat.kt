@@ -88,6 +88,13 @@ object VersionCompat {
     //?}
 }
 
+/** Whether each block has a biome of its own, rather than each 4×4×4 of them: since 26.4. */
+//? if >=26.4 {
+/*const val BIOME_PER_BLOCK = true
+*///?} else {
+const val BIOME_PER_BLOCK = false
+//?}
+
 /** The biome at block [x], [y], [z] of a section (0 to 15 each), as its id without `minecraft:`; null for one without a name. */
 fun LevelChunkSection.biomeAt(x: Int, y: Int, z: Int): String? =
     //? if >=26.4 {

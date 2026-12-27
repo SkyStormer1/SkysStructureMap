@@ -216,8 +216,12 @@ object StructureMapApi {
     @JvmStatic
     fun isSame(a: ApiStructure, b: ApiStructure): Boolean {
         // One saved here is matched as it is saved, those known whole and all.
-        val x = StructureStore.byId(a.id)?.takeIf { it.type.id == a.kind } ?: fromApi(a) ?: return false
-        val y = StructureStore.byId(b.id)?.takeIf { it.type.id == b.kind } ?: fromApi(b) ?: return false
+        fun saved(s: ApiStructure) = StructureStore.byId(s.id)?.takeIf { it.type.id == s.kind && it.dimension == s.dimension }
+        val savedA = saved(a)
+        val savedB = saved(b)
+        if (savedA != null && savedA.id == savedB?.id) return true
+        val x = savedA ?: fromApi(a) ?: return false
+        val y = savedB ?: fromApi(b) ?: return false
         return x.box.isPossible() && y.box.isPossible() && StructureStore.sameSaved(x, y)
     }
 

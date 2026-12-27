@@ -146,11 +146,11 @@ object Markers {
     }
 
     /** The markers of one [layer] that are on screen: this mod's own, or an add-on's. */
-    class Provider(private val layer: (String) -> List<Marker>) : ElementRenderProvider<Marker, Context>() {
+    class Provider(private val feature: String, private val layer: (String) -> List<Marker>) : ElementRenderProvider<Marker, Context>() {
         private val onScreen = OnScreen()
 
         override fun begin(location: ElementRenderLocation, context: Context) {
-            context.markers = HookErrors.guard(FEATURE, emptyList()) {
+            context.markers = HookErrors.guard(feature, emptyList()) {
                 val dimension = if (location == ElementRenderLocation.WORLD_MAP) mapDimension() else null
                 dimension?.let { onScreen.of(layer(it), context.area) } ?: emptyList()
             }
@@ -166,7 +166,7 @@ object Markers {
         }
     }
 
-    class Reader : ElementReader<Marker, Context, Renderer>() {
+    class Reader(private val feature: String) : ElementReader<Marker, Context, Renderer>() {
         override fun isHidden(marker: Marker, context: Context): Boolean = false
         override fun getRenderX(marker: Marker, context: Context, partialTicks: Float): Double = (marker.box.minX + marker.box.maxX + 1) / 2.0
         override fun getRenderZ(marker: Marker, context: Context, partialTicks: Float): Double = (marker.box.minZ + marker.box.maxZ + 1) / 2.0
@@ -191,7 +191,7 @@ object Markers {
         override fun isRightClickValid(marker: Marker): Boolean = true
 
         override fun getTooltip(marker: Marker, context: Context, overMenu: Boolean): Tooltip =
-            Tooltip(HookErrors.guard(FEATURE, Component.literal(marker.name)) { describe(marker) })
+            Tooltip(HookErrors.guard(feature, Component.literal(marker.name)) { describe(marker) })
 
         override fun getRightClickOptions(marker: Marker, target: IRightClickableElement): ArrayList<RightClickOption> {
             val options = ArrayList<RightClickOption>()
@@ -203,8 +203,9 @@ object Markers {
         }
     }
 
-    class Renderer(context: Context, provider: Provider, reader: Reader, private val order: Int) :
-        ElementRenderer<Marker, Context, Renderer>(context, provider, reader) {
+    /** Draws the markers of one [layer] at [order]. [feature] is what it is called should it fail: only that is switched off then. */
+    class Renderer(private val feature: String, private val order: Int, layer: (String) -> List<Marker>) :
+        ElementRenderer<Marker, Context, Renderer>(Context(), Provider(feature, layer), Reader(feature)) {
 
         // Xaero draws element layers in ascending order, later ones on top; its claims are 150 and
         // waypoints 200. Below those, so an icon never covers a waypoint.
@@ -224,7 +225,7 @@ object Markers {
         override fun shouldBeDimScaled(): Boolean = false
 
         override fun preRender(info: ElementRenderInfo, buffers: XaeroBufferProvider, renderers: MultiTextureRenderTypeRendererProvider, pre: Boolean) {
-            HookErrors.guard(FEATURE) {
+            HookErrors.guard(feature) {
                 // Asked before the provider is for its elements. Worked out here, not left to the
                 // outlines' own hook: without that one Xaero was handed every structure there is.
                 val window = Minecraft.getInstance().window
@@ -236,7 +237,7 @@ object Markers {
         }
 
         override fun postRender(info: ElementRenderInfo, buffers: XaeroBufferProvider, renderers: MultiTextureRenderTypeRendererProvider, pre: Boolean) {
-            HookErrors.guard(FEATURE) {
+            HookErrors.guard(feature) {
                 context.icons?.let(renderers::draw)
                 buffers.endBatch()
             }
@@ -255,7 +256,7 @@ object Markers {
         ): Boolean {
             val pose = graphics.pose()
             pose.pushPose()
-            HookErrors.guard(FEATURE) {
+            HookErrors.guard(feature) {
                 pose.translate(partialX, partialY, 0.0)
                 pose.scale(scale, scale, 1f)
                 // A soft light square behind the icon while it is hovered.
@@ -275,8 +276,8 @@ object Markers {
     fun register(): Boolean {
         val handler = xaero.map.WorldMap.mapElementRenderHandler ?: return false
         // An add-on's go lower, so the icon of a structure found is always drawn over them.
-        for (extension in Addons.extensions) handler.add(Renderer(Context(), Provider(extension::markersIn), Reader(), ORDER - 1))
-        handler.add(Renderer(Context(), Provider(::visibleIn), Reader(), ORDER))
+        for (extension in Addons.extensions) handler.add(Renderer("$FEATURE of ${Addons.nameOf(extension)}", ORDER - 1, extension::markersIn))
+        handler.add(Renderer(FEATURE, ORDER, ::visibleIn))
         return true
     }
 

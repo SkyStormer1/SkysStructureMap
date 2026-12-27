@@ -15,7 +15,7 @@ import net.minecraft.world.level.chunk.LevelChunk
 /**
  * A mod built on top of this one, adding to its maps, legend, settings and command. Named in its
  * `fabric.mod.json` as an entrypoint called [Addons.ENTRYPOINT], and asked for everything below at its
- * place in this mod's own work ([Addons.each]).
+ * place in this mod's own work ([Addons.each]). An error in one is logged and costs only what it was asked for.
  *
  * It reaches inside this mod, so it is made for one version of it: a mod that only adds or reads
  * structures uses [api.StructureMapApi], which stays as it is.
@@ -30,11 +30,12 @@ interface Extension {
     /** Takes its settings from [json]. [newKinds]: the kinds of structure added since the file was written. */
     fun readSettings(json: JsonObject, newKinds: Set<StructureType>) {}
 
+    /** Puts its settings in [json], which is empty: they go into the file together with this mod's own. */
     fun writeSettings(json: JsonObject) {}
 
     // ---- The world you are in ----
 
-    /** How the names of the files it keeps beside a world's structures go on after the world's key, as patterns. */
+    /** How the names of the files it keeps beside a world's structures go on after the world's key, as patterns of letters and hyphens. */
     val fileNames: List<String> get() = emptyList()
 
     /** A world was joined: the structures file is being opened. */

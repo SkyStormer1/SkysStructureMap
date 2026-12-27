@@ -26,13 +26,20 @@ interface MapLayer {
  */
 object MapLayers {
 
-    private val all: List<MapLayer> by lazy { listOf(BobbyCoverage) + Addons.extensions.flatMap { it.layers } }
+    private val all: List<MapLayer> by lazy { listOf(BobbyCoverage) + Addons.gather("An add-on's map layers") { it.layers } }
 
-    val active: Boolean get() = all.any { it.active }
+    val active: Boolean get() = anyActive(all)
+
+    internal fun anyActive(layers: List<MapLayer>): Boolean = layers.any { HookErrors.ask(it.what, false) { it.active } }
+
+    /** Draws each of [layers] that has something to draw; one that fails does not keep the rest from it. */
+    internal inline fun each(layers: List<MapLayer>, draw: (MapLayer) -> Unit) {
+        for (layer in layers) HookErrors.step(layer.what) { if (layer.active) draw(layer) }
+    }
 
     /** Called from the world map's drawing hook. */
     fun drawWorldMap(dimension: String, buffer: VertexConsumer, matrix: Matrix4f, originX: Int, originZ: Int, area: Area, blocksPerUnit: Float) {
-        for (layer in all) if (layer.active) layer.drawWorldMap(dimension, buffer, matrix, originX, originZ, area, blocksPerUnit)
+        each(all) { it.drawWorldMap(dimension, buffer, matrix, originX, originZ, area, blocksPerUnit) }
     }
 
     private var drawnFromWorldMap = false
@@ -50,8 +57,6 @@ object MapLayers {
     fun drawMinimap(dimension: String?, matrix: Matrix4f, originX: Int, originZ: Int, buffer: VertexConsumer, fromWorldMap: Boolean) {
         if (fromWorldMap) drawnFromWorldMap = true
         if (dimension == null) return
-        for (layer in all) HookErrors.step(layer.what) {
-            if (layer.active) layer.drawMinimap(dimension, buffer, matrix, originX, originZ)
-        }
+        each(all) { it.drawMinimap(dimension, buffer, matrix, originX, originZ) }
     }
 }

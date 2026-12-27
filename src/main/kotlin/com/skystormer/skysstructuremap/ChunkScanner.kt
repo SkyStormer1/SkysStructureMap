@@ -120,8 +120,12 @@ object ChunkScanner {
         return all
     }
 
-    /** The biome cached for the 4×4×4 cell holding [x], [y], [z], or [biome] the first time. */
+    /**
+     * The biome cached for the 4×4×4 cell holding [x], [y], [z], or [biome] the first time. Where each block
+     * has its own ([BIOME_PER_BLOCK]) it is asked every time: that of its neighbour may be another.
+     */
     private inline fun Array<String?>.cell(x: Int, y: Int, z: Int, biome: () -> String): String {
+        if (BIOME_PER_BLOCK) return biome()
         val i = (x shr 2) or ((z shr 2) shl 2) or ((y shr 2) shl 4)
         return this[i] ?: biome().also { this[i] = it }
     }

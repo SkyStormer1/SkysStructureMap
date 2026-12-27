@@ -1,5 +1,6 @@
 package com.skystormer.skysstructuremap
 
+import com.google.gson.JsonObject
 import net.fabricmc.loader.api.FabricLoader
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -21,7 +22,7 @@ object Addons {
     fun load() {
         extensions = FabricLoader.getInstance().getEntrypointContainers(ENTRYPOINT, Extension::class.java).mapNotNull { found ->
             try {
-                found.entrypoint
+                found.entrypoint.also { names[it] = found.provider.metadata.name }
             } catch (e: Throwable) {
                 Log.error("${found.provider.metadata.id} could not be added on: it may be made for another version of this mod", e)
                 null
@@ -29,9 +30,27 @@ object Addons {
         }
     }
 
+    /** The mod [extension] is, as a person knows it. */
+    fun nameOf(extension: Extension): String = names[extension] ?: extension.javaClass.simpleName
+    private val names = HashMap<Extension, String>()
+
     /** Asks every extension in turn; [what] is being done, for the log should one fail. */
     inline fun each(what: String, action: (Extension) -> Unit) {
         for (extension in extensions) HookErrors.step(what) { action(extension) }
+    }
+
+    /** What every extension answers, one after the other: nothing from one that fails, and all from the rest. */
+    inline fun <T> gather(what: String, question: (Extension) -> List<T>): List<T> =
+        if (extensions.isEmpty()) emptyList() else extensions.flatMap { HookErrors.ask(what, emptyList()) { question(it) } }
+
+    /** The settings of every extension that could say them. One that fails halfway has none here, so what was saved of it stays. */
+    fun settings(): JsonObject {
+        val all = JsonObject()
+        each("Saving an add-on's settings") { extension ->
+            val own = JsonObject().also(extension::writeSettings)
+            for ((name, value) in own.entrySet()) all.add(name, value)
+        }
+        return all
     }
 
     /** Says whether a saved structure is left off the maps for now (a friend's, while friends' are hidden). */

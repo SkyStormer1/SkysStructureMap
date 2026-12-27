@@ -223,7 +223,7 @@ object Config {
             json.addProperty("discoverDistance", discoverDistance)
             json.addProperty("privateShareCommand", privateShareCommand)
             json.addProperty("bobbyCoverage", bobbyCoverage)
-            Addons.each("Saving an add-on's settings") { it.writeSettings(json) }
+            for ((name, value) in Addons.settings().entrySet()) json.add(name, value)
             for ((name, value) in unknown) if (!json.has(name)) json.add(name, value)
             SafeFiles.writeString(path, GSON.toJson(json))
         } catch (e: Exception) {

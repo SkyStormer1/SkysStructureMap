@@ -27,7 +27,7 @@ object RoundBorders {
 
     /** [dimension]'s round border on this server, if one is set: by hand, or else one an add-on knows of. */
     fun of(dimension: String?): Border? =
-        dimension?.let { byHand(it) ?: Addons.extensions.firstNotNullOfOrNull { extension -> extension.roundBorder(it) } }
+        dimension?.let { byHand(it) ?: Addons.extensions.firstNotNullOfOrNull { extension -> HookErrors.ask("An add-on's round border", null) { extension.roundBorder(it) } } }
 
     private fun byHand(dimension: String): Border? = borders[Worlds.key(dimension)]
 
@@ -76,7 +76,8 @@ object RoundBorders {
         if (!Worlds.settled) return NOT_KNOWN
         if (byHand(dimension) == null) return "No round border is set by hand for $dimension"
         borders = borders - Worlds.key(dimension)
-        return "The round border of $dimension is taken away" + (if (of(dimension) == null) "; the ghast autopilot keeps to the game's own border" else "") + save()
+        val saved = save()
+        return "The round border of $dimension is taken away" + (if (of(dimension) == null) "; the ghast autopilot keeps to the game's own border" else "") + saved
     }
 
     /** Kept by the world too: before that is known it would be another's border. */

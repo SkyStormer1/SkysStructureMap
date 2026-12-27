@@ -36,6 +36,7 @@ object Legend {
 
     private const val TITLE = "Structures"
     private const val FEATURE = "the legend"
+    private const val SWITCH = "An add-on's switch in the legend"
 
     /** How wide a tooltip may be before it wraps onto another line. */
     private const val TOOLTIP_WIDTH = 170
@@ -111,6 +112,8 @@ object Legend {
         /** [types] and [naturalWidth] as last worked out: asked for several times a frame. */
         private var kinds: List<StructureType> = emptyList()
         private var natural = 0
+        /** What the lines last drawn need, an add-on's among them. */
+        private var widest = 0
 
         /** The lines of the list: the kinds here, then those of add-ons. */
         private val rows: List<LegendRow>
@@ -123,7 +126,7 @@ object Legend {
                         Config.setShown(type, !shown)
                     }
                 }
-                return if (Addons.extensions.isEmpty()) found else found + Addons.extensions.flatMap { it.legendRows(types, dimension) }
+                return found + Addons.gather("An add-on's lines in the legend") { it.legendRows(types, dimension) }
             }
 
         /** How many lines there were when last drawn; before that, one for each kind. */
@@ -147,7 +150,11 @@ object Legend {
                 Config.showUndiscovered = !Config.showUndiscovered
                 Config.save()
             },
-        ) + Addons.extensions.flatMap { it.legendSwitches } + settings
+        ) + Addons.gather("An add-on's switches in the legend") { it.legendSwitches }.map(::guarded) + settings
+
+        /** An add-on's [switch], an error in which is not one of the whole legend. */
+        private fun guarded(switch: LegendSwitch) = LegendSwitch(switch.label,
+            { HookErrors.ask(SWITCH, false, switch.on) }, { HookErrors.ask(SWITCH, switch.label, switch.tip) }) { HookErrors.step(SWITCH, switch.click) }
 
         private fun switchWidth(switch: LegendSwitch) = font().width(switch.label) + 4
 
@@ -174,12 +181,18 @@ object Legend {
         /** Wide enough for the header and for every line, with its count. */
         override fun naturalWidth(): Int {
             val types = types
-            if (natural > 0) return natural
+            if (natural > 0) return maxOf(natural, widest)
             val font = font()
             val header = 3 + font.width("- $TITLE") + 6 + switchesWidth()
             val lines = types.maxOfOrNull { 13 + font.width(it.plural) + 8 + font.width("9999") + 8 } ?: 0
-            return maxOf(header, lines).also { natural = it }
+            natural = maxOf(header, lines)
+            return maxOf(natural, widest)
         }
+
+        /** Where a line's label begins. */
+        private fun labelLeft(row: LegendRow) = if (row.picture == null) 3 else 13
+
+        private fun widthOf(row: LegendRow) = labelLeft(row) + font().width(row.label) + 8 + (row.count?.let { font().width(it.toString()) } ?: 0) + 8
 
         override fun afterLayout() {
             offset = offset.coerceIn(0, maxOf(0, itemCount() - shownRows))
@@ -212,6 +225,7 @@ object Legend {
             // One line per kind, scrolled.
             val rows = rows
             lines = rows.size
+            widest = if (Addons.extensions.isEmpty()) 0 else rows.maxOfOrNull(::widthOf) ?: 0
             for (i in 0 until shownRows) {
                 val row = rows.getOrNull(i + offset) ?: break
                 val top = listTop + i * ROW
@@ -220,7 +234,7 @@ object Legend {
                 // The same picture as on the map, faded when that kind is hidden.
                 val solid = if (row.faint) (if (row.shown) 0x90 else 0x40) else if (row.shown) 0xFF else 0x60
                 row.picture?.let { graphics.blit(VersionCompat.GUI_TEXTURED, it, 2, top + 1, 0f, 0f, 9, 9, 16, 16, 16, 16, (solid shl 24) or 0xFFFFFF) }
-                graphics.text(font, row.label, if (row.picture == null) 3 else 13, top + 2, if (row.shown) 0xFFFFFFFF.toInt() else OFF, false)
+                graphics.text(font, row.label, labelLeft(row), top + 2, if (row.shown) 0xFFFFFFFF.toInt() else OFF, false)
                 val count = row.count?.toString() ?: ""
                 graphics.text(font, count, baseWidth - 3 - DockPanel.BAR - 3 - font.width(count), top + 2, if (row.shown) 0xFFD0D0D0.toInt() else OFF, false)
                 if (over) tooltip(graphics, row.tip, mouseX, mouseY)
@@ -276,7 +290,7 @@ object Legend {
                 return Click.DONE
             }
             val row = ((ly - listTop) / ROW).toInt()
-            if (row in 0 until shownRows) rows.getOrNull(row + offset)?.click?.invoke()
+            if (row in 0 until shownRows) rows.getOrNull(row + offset)?.click?.let { HookErrors.step("Clicking a line of the legend", it) }
             return Click.DONE
         }
 

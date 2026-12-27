@@ -39,7 +39,11 @@ object Outlines {
             val markers = onScreen.of(Markers.visibleIn(dimension), area).filter {
                 Config.outlines || it.outlined || (Config.spawnBoxesOnMap && SpawnBoxes.hasSpawns(it.type))
             }
-            val extra = extras.flatMap { (extension, near) -> near.of(extension.markersIn(dimension), area).filter { it.extra?.isOutlined(Config.outlines) == true } }
+            val extra = extras.flatMap { (extension, near) ->
+                HookErrors.ask("Outlining an add-on's structures", emptyList()) {
+                    near.of(extension.markersIn(dimension), area).filter { it.extra?.isOutlined(Config.outlines) == true }
+                }
+            }
             if (markers.isEmpty() && extra.isEmpty() && !MapLayers.active && GhastPilot.route == null) return
             val buffer = XaeroLib.INSTANCE.client.bufferProvider.getBuffer(CustomRenderTypes.MAP_COLOR_OVERLAY)
             MapLayers.drawWorldMap(dimension, buffer, matrix, originX, originZ, area, blocksPerUnit)
@@ -63,7 +67,9 @@ object Outlines {
                     outline(marker.box, marker.type.colour, alpha)
                 }
             }
-            for (marker in extra) if (!tooSmall(marker.box)) outline(marker.box, marker.type.colour, marker.alpha)
+            for (marker in extra) HookErrors.step("Outlining an add-on's structure") {
+                if (!tooSmall(marker.box)) outline(marker.box, marker.type.colour, marker.alpha)
+            }
         } catch (e: Throwable) {
             if (!failed) {
                 failed = true

@@ -42,6 +42,47 @@ class StoreTest {
         assertTrue(back.unknown.isEmpty())
     }
 
+    @Test
+    fun mineshaftsWithRoomsOfTheirOwnAreTwoThoughOneIsKnownWhole() {
+        val whole = mineshaft("whole", Box(0, -40, 0, 120, -10, 130), exact = true, room = Box(50, -30, 50, 57, -26, 57))
+        val seen = mineshaft("seen", Box(100, -40, 20, 220, -10, 150), room = Box(160, -30, 80, 167, -26, 87))
+        assertEquals(0, StructureStore.joinDuplicates(listOf(whole, seen)).second)
+        assertEquals(1, StructureStore.joinDuplicates(listOf(whole, seen.copy(centre = whole.centre))).second, "of the same room they are one")
+    }
+
+    @Test
+    fun whatANewerVersionSavedIsKeptWhenTwoAreJoined() {
+        val looted = mapOf("looted" to com.google.gson.JsonPrimitive(true))
+        val seen = fortress("seen", west.box, west.pieces.map { it.box }, exact = false, discovered = 0L).copy(unknown = looted)
+        val (kept, joined) = StructureStore.joinDuplicates(listOf(seen, west))
+        assertEquals(1, joined)
+        assertTrue(kept.single().exact)
+        assertEquals(looted, kept.single().unknown)
+    }
+
+    @Test
+    fun aStructureIsLookedUpFromAnyThreadWhileOthersAreAdded() {
+        val failed = java.util.concurrent.atomic.AtomicReference<Throwable>()
+        val done = java.util.concurrent.atomic.AtomicBoolean()
+        val before = StructureStore.all
+        val asking = Thread {
+            try {
+                while (!done.get()) for (i in 0 until 300) StructureStore.byId("many-$i")?.let { assertEquals("many-$i", it.id) }
+            } catch (e: Throwable) {
+                failed.set(e)
+            }
+        }.apply { start() }
+        try {
+            for (i in 0 until 300) StructureStore.put(hut.copy(id = "many-$i"))
+        } finally {
+            done.set(true)
+            asking.join()
+            for (i in 0 until 300) StructureStore.drop("many-$i")
+        }
+        assertNull(failed.get())
+        assertEquals(before, StructureStore.all)
+    }
+
     private fun fortress(id: String, box: Box, pieces: List<Box>, exact: Boolean, discovered: Long = 1L, completed: Boolean = false) =
         Structure(id, StructureType.FORTRESS, NETHER, box, discovered, pieces = pieces.map { Piece("nebs", it) }, exact = exact, completed = completed)
 
