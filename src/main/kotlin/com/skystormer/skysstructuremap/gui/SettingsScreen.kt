@@ -172,14 +172,14 @@ object SettingsScreen {
             if (Addons.sharing) {
                 +group("Send to friends", false) {
                     +hint("The kinds you find that friends get. Off takes back what was sent before.")
-                    for (type in StructureType.entries) {
+                    for (type in StructureType.inGame) {
                         +toggle(type.plural, "Send the ${type.plural.lowercase()} you find to friends.",
                             Config.isSent(type), type !in Config.DEFAULT_SHARE_OFF) { Config.setSent(type, it) }
                     }
                 }
                 +group("Take from friends", false) {
                     +hint("The kinds friends find that go on your map. Off also hides the ones already taken. Yours are never changed by a friend's.")
-                    for (type in StructureType.entries) {
+                    for (type in StructureType.inGame) {
                         +toggle(type.plural, "Add friends' ${type.plural.lowercase()} to your map.",
                             Config.isReceived(type), type !in Config.DEFAULT_SHARE_OFF) { Config.setReceived(type, it) }
                     }

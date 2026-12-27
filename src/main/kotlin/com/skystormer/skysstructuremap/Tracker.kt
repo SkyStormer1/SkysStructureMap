@@ -151,8 +151,8 @@ object Tracker {
         RecogniseManager.worker("designs").execute {
             try {
                 // What chunks are searched for first: the first chunk waits for that.
-                StructureType.entries.forEach(Specs::of)
-                for (type in StructureType.entries) fitterFor(type)?.reach
+                StructureType.inGame.forEach(Specs::of)
+                for (type in StructureType.inGame) fitterFor(type)?.reach
                 VillageHouseFit.reach
                 VillageFarmFit.reach
                 IglooFit.dome.reach

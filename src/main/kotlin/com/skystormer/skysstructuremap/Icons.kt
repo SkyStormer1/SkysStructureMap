@@ -1,8 +1,11 @@
 package com.skystormer.skysstructuremap
 
+//? if >=26.3 {
 import com.mojang.renderpearl.api.textures.GpuTextureView
+//?} else {
+/*import com.mojang.blaze3d.textures.GpuTextureView
+*///?}
 import com.mojang.blaze3d.vertex.BufferBuilder
-import net.minecraft.client.Minecraft
 import net.minecraft.resources.Identifier
 import org.joml.Matrix4f
 
@@ -37,7 +40,7 @@ object Icons {
     }
 
     fun load(id: Identifier): GpuTextureView? = try {
-        Minecraft.getInstance().textureManager.getTexture(id).textureView
+        VersionCompat.textureView(id)
     } catch (e: Throwable) {
         if (!failed) {
             failed = true

@@ -71,7 +71,7 @@ object ChunkScanner {
      * read sections of planks or bricks block by block several times over.
      */
     fun find(sections: Array<out LevelChunkSection?>, minSectionY: Int, baseX: Int, baseZ: Int, dimension: String): Map<StructureType, List<SignatureBlock>> {
-        val types = StructureType.entries.filter { type ->
+        val types = StructureType.inGame.filter { type ->
             type.dimension == dimension && Specs.of(type).let { it.blocks.isNotEmpty() || it.tags.isNotEmpty() }
         }
         if (types.isEmpty()) return emptyMap()
@@ -106,7 +106,7 @@ object ChunkScanner {
                             // Wood is everywhere on land, bricks under the sea, and so on: where a
                             // block is can matter as much as what it is.
                             val allowed = !spec.biomeFiltered ||
-                                spec.biomeAllowed(biomes.cell(x, y, z) { biomeAt(section, x, y, z) }) ||
+                                spec.biomeAllowed(biomes.cell(x, y, z) { (section.biomeAt(x, y, z) ?: "") }) ||
                                 (spec.biomeNearby && holdsBiome(sections, index, spec, nearby[k] ?: arrayOfNulls<Boolean>(sections.size).also { nearby[k] = it }))
                             if (!allowed && !spec.biomeAsWhole) continue
                             found[k].add(SignatureBlock(baseX + x, worldY, baseZ + z, state.block, allowed))
@@ -132,9 +132,7 @@ object ChunkScanner {
             if (i !in sections.indices) return@any false
             known[i] ?: run {
                 val section = sections[i]
-                val holds = section != null && (0 until 4).any { bx -> (0 until 4).any { by -> (0 until 4).any { bz ->
-                    spec.biomeAllowed(section.getNoiseBiome(bx, by, bz).unwrapKey().map { it.identifier().path }.orElse(""))
-                } } }
+                val holds = section != null && section.mayHoldBiome(spec::biomeAllowed)
                 known[i] = holds
                 holds
             }
@@ -144,10 +142,6 @@ object ChunkScanner {
     private fun airUnder(sections: Array<out LevelChunkSection?>, index: Int, x: Int, y: Int, z: Int): Boolean =
         if (y > 0) sections[index]!!.getBlockState(x, y - 1, z).isAir
         else sections.getOrNull(index - 1)?.getBlockState(x, 15, z)?.isAir ?: true
-
-    /** The biome at a block of a section, as its id without `minecraft:`; biomes are kept per 4×4×4. */
-    private fun biomeAt(section: LevelChunkSection, x: Int, y: Int, z: Int): String =
-        section.getNoiseBiome(x shr 2, y shr 2, z shr 2).unwrapKey().map { it.identifier().path }.orElse("")
 
     /** A block found, and whether it stands in a biome its structure can be in. */
     class SignatureBlock(val x: Int, val y: Int, val z: Int, val block: Block, val inBiome: Boolean = true)

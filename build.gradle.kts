@@ -1,6 +1,8 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
 import java.util.zip.ZipFile
 
+// Stonecutter: this script builds each of versions/<minecraft version>.
 plugins {
     id("net.fabricmc.fabric-loom")
     // Minecraft 26.x ships unobfuscated, which stock Loom's mapping lookup does not handle on its
@@ -90,7 +92,7 @@ fun xaeroLibJar(): File {
     return target
 }
 
-// Minecraft 26.3 is built for Java 25, and the mixins here weave into its classes, so the mod has
+// Minecraft 26.x is built for Java 25, and the mixins here weave into its classes, so the mod has
 // to be compiled for the same release rather than an older one.
 val javaVersion = JavaVersion.VERSION_25
 
@@ -102,6 +104,8 @@ tasks.withType<JavaCompile>().configureEach {
 kotlin {
     compilerOptions {
         jvmTarget = JvmTarget.JVM_25
+        // Kotlin 2.4's library and no newer, so any Fabric Language Kotlin on Kotlin 2.4 runs it.
+        apiVersion = KotlinVersion.KOTLIN_2_4
     }
 }
 
@@ -114,8 +118,11 @@ java {
 val resourceProperties = mapOf(
     "version" to version,
     "minecraft_version" to property("minecraft_version"),
-    "loader_version" to property("loader_version"),
-    "fabric_kotlin_version" to property("fabric_kotlin_version"),
+    "minecraft_line" to property("minecraft_line"),
+    "loader_least" to property("loader_least"),
+    "fabric_api_least" to property("fabric_api_least"),
+    "fabric_kotlin_least" to property("fabric_kotlin_least"),
+    "xaero_worldmap_least" to property("xaero_worldmap_least"),
     "cloth_config_version" to property("cloth_config_version"),
     "java_version" to javaVersion.majorVersion,
 )
@@ -128,7 +135,7 @@ tasks.processResources {
 }
 
 tasks.jar {
-    from("LICENSE") { rename { "${it}_${base.archivesName.get()}" } }
+    from(rootProject.file("LICENSE")) { rename { "${it}_${base.archivesName.get()}" } }
 }
 
 // Optional: run the dev client on another Java, e.g. the one a launcher uses, with -PrunJava=<path to java>.

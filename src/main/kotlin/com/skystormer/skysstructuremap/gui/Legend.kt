@@ -8,11 +8,12 @@ import com.skystormer.skysstructuremap.Markers
 import com.skystormer.skysstructuremap.Structure
 import com.skystormer.skysstructuremap.StructureStore
 import com.skystormer.skysstructuremap.StructureType
+import com.skystormer.skysstructuremap.VersionCompat
+import com.skystormer.skysstructuremap.isShown
 import net.fabricmc.fabric.api.client.screen.v1.Screens
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
-import net.minecraft.client.renderer.RenderPipelines
 import java.lang.ref.WeakReference
 
 /**
@@ -52,7 +53,7 @@ object Legend {
     @JvmStatic
     fun scrolled(mouseX: Double, mouseY: Double, amount: Double): Boolean {
         val panel = current.get() ?: return false
-        if (!panel.visible || !panel.isMouseOver(mouseX, mouseY)) return false
+        if (!panel.isShown || !panel.isMouseOver(mouseX, mouseY)) return false
         panel.scroll(amount)
         return true
     }
@@ -101,7 +102,7 @@ object Legend {
                 if (shown != dimension || kinds.isEmpty()) {
                     if (shown != dimension) offset = 0
                     dimension = shown
-                    kinds = StructureType.entries.filter { it.dimension == shown }.ifEmpty { StructureType.entries }
+                    kinds = StructureType.inGame.filter { it.dimension == shown }.ifEmpty { StructureType.inGame }
                     natural = 0
                 }
                 return kinds
@@ -218,7 +219,7 @@ object Legend {
                 if (over && row.click != null) graphics.fill(0, top, baseWidth, top + ROW, HOVER)
                 // The same picture as on the map, faded when that kind is hidden.
                 val solid = if (row.faint) (if (row.shown) 0x90 else 0x40) else if (row.shown) 0xFF else 0x60
-                row.picture?.let { graphics.blit(RenderPipelines.GUI_TEXTURED, it, 2, top + 1, 0f, 0f, 9, 9, 16, 16, 16, 16, (solid shl 24) or 0xFFFFFF) }
+                row.picture?.let { graphics.blit(VersionCompat.GUI_TEXTURED, it, 2, top + 1, 0f, 0f, 9, 9, 16, 16, 16, 16, (solid shl 24) or 0xFFFFFF) }
                 graphics.text(font, row.label, if (row.picture == null) 3 else 13, top + 2, if (row.shown) 0xFFFFFFFF.toInt() else OFF, false)
                 val count = row.count?.toString() ?: ""
                 graphics.text(font, count, baseWidth - 3 - DockPanel.BAR - 3 - font.width(count), top + 2, if (row.shown) 0xFFD0D0D0.toInt() else OFF, false)

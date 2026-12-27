@@ -1,5 +1,6 @@
 package com.skystormer.skysstructuremap.gui
 
+import com.skystormer.skysstructuremap.whole
 import me.shedaniel.clothconfig2.api.AbstractConfigListEntry
 import me.shedaniel.clothconfig2.api.ConfigBuilder
 import me.shedaniel.clothconfig2.api.Requirement
@@ -119,7 +120,7 @@ abstract class SettingsEntries private constructor(protected val config: ConfigB
 
     /** [text] cut into lines a tooltip's width, which Cloth Config would otherwise stretch across the screen. */
     protected fun lines(text: String): Array<Component> =
-        minecraft.font.splitter.splitLines(text, TIP_WIDTH, Style.EMPTY).map { Component.literal(it.string) }.toTypedArray()
+        minecraft.font.splitter.splitLines(text, TIP_WIDTH, Style.EMPTY).map { Component.literal(it.whole) }.toTypedArray()
 
     companion object {
         private const val TIP_WIDTH = 220

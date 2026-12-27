@@ -35,12 +35,12 @@
     "skysstructuremap.settings.mixins.json"
   ],
   "depends": {
-    "fabricloader": ">=${loader_version}",
-    "fabric-api": "*",
-    "fabric-language-kotlin": ">=${fabric_kotlin_version}",
-    "xaeroworldmap": ">=1.46.1",
+    "fabricloader": ">=${loader_least}",
+    "fabric-api": ">=${fabric_api_least}",
+    "fabric-language-kotlin": ">=${fabric_kotlin_least}",
+    "xaeroworldmap": ">=${xaero_worldmap_least}",
     "cloth-config": ">=${cloth_config_version}",
-    "minecraft": "${minecraft_version}",
+    "minecraft": "~${minecraft_line}",
     "java": ">=${java_version}"
   },
   "suggests": {

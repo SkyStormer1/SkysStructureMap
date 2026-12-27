@@ -16,6 +16,7 @@ pluginManagement {
 }
 
 plugins {
+    id("dev.kikugie.stonecutter") version "0.9.6"
     id("dev.kikugie.loom-back-compat") version "0.3"
     id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
 }
@@ -30,3 +31,13 @@ loomx {
 }
 
 rootProject.name = "SkysStructureMap"
+
+// One source tree (src/), a jar for each Minecraft version. The source as committed is for 26.3;
+// lines that differ for another version are marked with //? comments, and what differs in the build
+// is in versions/<minecraft version>/gradle.properties.
+stonecutter {
+    create(rootProject) {
+        versions("26.2", "26.3", "26.4")
+        vcsVersion = "26.3"
+    }
+}

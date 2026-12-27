@@ -313,7 +313,11 @@ object BobbyCoverage : MapLayer {
     /** The line at the top of the map; takes up no room, so it never gets a click. */
     private class Label(private val screen: Screen) : AbstractWidget(0, 0, 0, 0, Component.empty()) {
 
+        //? if >=26.4 {
+        /*override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor) {
+        *///?} else {
         override fun extractWidgetRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
+        //?}
             if (shown) HookErrors.guard("what Bobby saved under the mouse") { draw(graphics) }
         }
 
